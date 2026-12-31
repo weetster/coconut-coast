@@ -1,0 +1,54 @@
+# 🥥 Coconut Coast
+
+A cozy little 3D jet-ski game with late-1990s beachfront vibes: low-poly islands, chunky pixels, turquoise shallows, swaying palms, and a breezy steel-drum soundtrack.
+
+**▶ Play it: https://weetster.github.io/coconut-coast/**
+
+Cruise around a sunny archipelago, race 3 laps through the ring gates, launch off stunt ramps, spin tricks in the air, and hunt down all 40 floating stars. There's no way to lose, so you can just ride around and enjoy the sunset.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| **W / ↑** | Throttle |
+| **A D / ← →** | Steer (and spin while airborne) |
+| **S / ↓** | Brake / reverse |
+| **Space** (or Shift) | Turbo |
+| **T** | Cycle time of day: Sunny Noon → Golden Hour → Starry Night |
+| **C** | Camera: chase / close / sky |
+| **P** | Pixel mode: 360p chunky / 240p extra crunchy / full-res smooth |
+| **M** | Music on/off |
+| **N** | Mute all sound |
+| **R** | Back to the start line |
+| **H** | Hide/show the help bar |
+
+**Gamepad:** left stick steers, A / right trigger throttles, B / left trigger brakes, X / right bumper turbos.
+**Touch:** on-screen steer, turbo and brake buttons; throttle is automatic.
+
+## How to play
+
+- **Race:** ride through the green **START** ring to begin a 3-lap race. A bobbing arrow marks the next gate. Your best time is saved in your browser.
+- **Tricks:** hit a ramp (or a big wave at speed), then hold left or right in the air to spin. Land a clean 360° or 720° for points and turbo. Land sideways and you'll splash down.
+- **Turbo:** it refills when you pass through rings, collect stars, or land tricks.
+- **Stars:** 40 are scattered around. Some sit along the course, some float over the ramp landings, and the rest are tucked around the islands.
+
+## Running locally
+
+It's a single static `index.html` with no build step. Three.js and the fonts load from CDNs, so you need an internet connection. Serve the folder with any static server:
+
+```sh
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+Opening the file directly (`file://`) usually works too, but a local server avoids browser quirks.
+
+## Tech
+
+- [Three.js](https://threejs.org/) r160 via an import map (no bundler)
+- Procedurally generated islands, props and textures, with no image or model assets
+- Custom GLSL for the water (waves, shallows, shore foam, glints) and the sky (gradient, sun/moon, stars)
+- All music and sound effects are synthesized live with the Web Audio API
+- Deployed with GitHub Pages from the `main` branch
+
+Coconut Coast is an original game inspired by the general feel of 90s beach-themed racers. It doesn't use any characters, assets, names or levels from existing games.

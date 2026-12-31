@@ -1,0 +1,51 @@
+# CLAUDE.md
+
+Guidance for working on Coconut Coast, a cozy late-90s style 3D jet-ski game.
+
+## Project shape
+
+- **Everything lives in `index.html`**: CSS, HUD/title markup, and one `<script type="module">`. There's no build step, no package.json and no assets.
+- Three.js is pinned to **`three@0.160.0`** through the import map (`three` and `three/addons/`). If you upgrade, check `colorspace`, lighting-intensity and `mergeGeometries` behavior.
+- Fonts come from Google Fonts: Bungee for display text, Fredoka for body text.
+- The script is split into sections with banner comments (`/* ===== Section ===== */`): Helpers → World shape → Renderer/scene → Sky → Terrain → Water → Particles → Static props → Race course → Island decorations → Dynamic props → Player → Time of day → Audio → Input → Game state/HUD/minimap → Simulation → World animation → Player visuals → Camera → Main loop. Keep new code in the matching section.
+- **Deployment:** GitHub Pages serves the root of `main` at https://weetster.github.io/coconut-coast/. **Pushing to `main` deploys**, so don't push broken builds.
+- Keep it an **original** game. Don't add names, characters, music, levels or a look copied from real games (Wave Race, Diddy Kong Racing, Sonic, etc.). Matching the general vibe is fine.
+
+## Invariants and gotchas
+
+- **Waves are defined twice and must match.** `waveH()` in JS is used for physics, buoys, particles and the camera. `WAVE_GLSL` is used by the water vertex shader. If you change one, change the other identically, or the ski will float above or sink below the visible water.
+- **`terrainH(x,z)` is the single source of truth for land.** It drives the terrain mesh, the 512² heightmap `DataTexture` (`hmTex`, covering ±500 world units, encoded as `(h+14)/24` in the red channel and decoded the same way in the water shader for shallows and foam), the minimap, prop placement and collisions. Water level is y=0. The beach is roughly h∈[0, 2.4].
+- **The world is seeded and order-dependent.** `rng` (mulberry32) is consumed in sequence by the island decoration code, *including* `Builder.add`'s per-triangle color jitter. Adding or removing rng calls anywhere earlier shifts every later palm, rock, star and sailboat. That's fine, but re-check that nothing lands on the course or in a gate (`distToCourse`, `isFree`, `reserved`, `obstacles`).
+- **Color management is off.** `THREE.ColorManagement.enabled = false` and the output is `LinearSRGBColorSpace`, so hex colors render exactly as written. Custom `ShaderMaterial`s write `gl_FragColor` directly and don't need colorspace includes.
+- **Light intensities use r160 physical units**, which divide by π. That's why sun and hemisphere values are around 2. Tune them in the `TODS` presets, not on the lights directly.
+- **Heading convention:** forward = `(sin h, cos h)` in XZ, and steering right *decreases* `h`. Objects use Euler order `'YXZ'`, with `rotation.y = atan2(dx, dz)` to face a direction. In model space the jet ski faces +Z.
+- **Time-of-day presets (`TODS`):** `todSnapshot()` treats every numeric field as a hex color *except* the ones listed there (`sunI`, `hemiI`, `night`, `near`, `far`). Add any new scalar field to that list. `applyTOD()` pushes `cur` into every uniform and material each frame.
+- **Static props are merged.** Use `P_B` (lit, with `propMat`) or `G_B` (unlit glow, with `glowMat`), both `Builder`s. They're merged into a single mesh after all decoration code runs (`props` / `glows`), so add static props *before* that "finalize static meshes" point. Color functions passed to `Builder.add` get the triangle centroid in **local** geometry space, before the matrix is applied.
+- **Palm frond sway** comes from a per-vertex `sway` attribute (0 to 1), animated in `propMat.onBeforeCompile`. Moving objects should use `dynMat` (no sway hook) and be updated each frame in `updateWorld()`.
+- **Collisions:** `obstacles` holds `{x, z, r, top}` circles (buoys, posts, rocks, arches, boats, lighthouse). `ramps` holds `{x, z, dx, dz, L, W, H}` wedges (see `rampLocal`). Land is resolved from the `terrainH` gradient. The world is clamped at `WORLD_R` (470).
+- **Race flow:** gates are checked by the sign of `(P - gate)·dir` flipping from negative to positive within `RING_R`. Only the next gate is tested (gate 0 when no race is active). `passGate` handles laps, finishing and the best time (`localStorage` key `coconutcoast.best`, always wrapped in try/catch).
+- **Rendering resolution** is intentionally low (`RES` modes). The canvas is CSS-scaled, with `image-rendering: pixelated` in the chunky modes. Particle size scales with `pMat.uniforms.uScale`.
+- **Audio** is created lazily on the first user gesture (`initAudio`), because browsers block autoplay. Music is a lookahead step sequencer (`scheduler`, 100 BPM swung 16ths). Sound effects live in the `sfx` object.
+
+## Testing
+
+There's no test suite. Verify changes by running the game.
+
+1. Serve it: `python3 -m http.server 8765` from the repo root.
+2. For a real look, open it in a browser. For automated checks, use headless Chrome with software WebGL. Playwright's bundled Chromium isn't installed here, so point `playwright-core` at the system Chrome:
+
+   ```js
+   import { chromium } from 'playwright-core';
+   const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome',
+     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+   ```
+
+   Install `playwright-core` in a scratch directory, not in this repo. Listen for `pageerror` and console errors. A favicon 404 is expected.
+3. `window.__game` exposes `{P, input, ramps, race, gates, stars, startGame, setTOD, state}` for scripted checks. `startGame()` skips the title screen. Driving works by dispatching `KeyboardEvent`s with `code` (e.g. `KeyW`) on `window`. An autopilot that steers toward `gates[race.next]` is a good way to exercise the course, ramps and tricks.
+4. Take screenshots at each time of day (`setTOD(0|1|2)`) after any visual change. Swiftshader runs slowly, and `dt` is capped at 0.05, so game time moves slower than wall time.
+
+## Style
+
+- Dense, compact JS is the house style (short helper names like `M`, `cyl`, `box`, `ico`, `mul`). Match it rather than reformatting the file.
+- Favor procedural, low-poly, flat-shaded, vertex-colored geometry over textures or downloaded assets. Canvas textures (like the START banner) use `NearestFilter`.
+- Keep the vibe cozy: there are no fail states, and mistakes only cost a little speed.
