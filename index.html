@@ -57,6 +57,12 @@ canvas#game.pix{image-rendering:pixelated;image-rendering:crisp-edges}
 /* ---------- TITLE ---------- */
 #title{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;transition:opacity .8s;padding:16px}
 #title.off{opacity:0;pointer-events:none}
+#soundBtn{position:absolute;bottom:16px;right:16px;display:none;cursor:pointer;font-size:16px;color:#fff;padding:9px 16px;border-radius:24px;
+  background:rgba(20,35,92,.6);border:3px solid #fff;box-shadow:0 4px 0 rgba(0,0,0,.25);animation:pulse 1.4s ease-in-out infinite}
+#soundBtn.on{display:block}
+#soundBtn .note{font-family:system-ui,'Segoe UI Symbol','Noto Sans Symbols',sans-serif;font-size:1.25em;line-height:0;vertical-align:-.08em}
+@media (max-width:640px){#soundBtn{bottom:auto;top:12px;right:12px;font-size:13px;padding:7px 12px}}
+@keyframes pulse{50%{transform:scale(1.07)}}
 .logo{font-size:clamp(46px,11vw,128px);line-height:.9}
 .logo .w{display:block;white-space:nowrap}
 .logo span.l{display:inline-block;animation:bob 2.2s ease-in-out infinite;
@@ -121,6 +127,7 @@ canvas#game.pix{image-rendering:pixelated;image-rendering:crisp-edges}
 </div>
 
 <div id="title">
+  <button id="soundBtn" class="bung ol" type="button"><span class="note">♪</span> TAP FOR MUSIC</button>
   <div class="logo bung"><span class="w w1" data-t="COCONUT"></span><span class="w w2" data-t="COAST"></span></div>
   <div class="tag ol">~ a sunny little seaside cruise ~</div>
   <div class="press bung ol" id="pressEl">PRESS ENTER</div>
@@ -812,6 +819,8 @@ const mtof=m=>440*Math.pow(2,(m-69)/12);
 function initAudio(){
   if(AC){if(AC.state==='suspended')AC.resume();return;}
   try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){return;}
+  const syncBtn=()=>$('soundBtn').classList.toggle('on',AC.state!=='running');AC.addEventListener('statechange',syncBtn);syncBtn();
+  if(AC.state==='suspended')AC.resume().catch(()=>{});
   master=AC.createGain();master.gain.value=.8;master.connect(AC.destination);
   musicBus=AC.createGain();musicBus.gain.value=.3;musicBus.connect(master);
   sfxBus=AC.createGain();sfxBus.gain.value=.55;sfxBus.connect(master);
@@ -843,7 +852,12 @@ const steel=(m,t,v)=>{const f=mtof(m);tone(f,t,.8,'triangle',v*.8);tone(f*2.005,
 const bassN=(m,t,v)=>{const f=mtof(m);tone(f,t,.38,'triangle',v);tone(f/2,t,.3,'sine',v*.6);};
 const conga=(t,hi,v)=>{const o=AC.createOscillator();o.type='sine';const g=AC.createGain();const f0=hi?320:210;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f0*.6,t+.15);
   g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+.22);o.connect(g);g.connect(musicBus);o.start(t);o.stop(t+.25);};
-const BPM=100,S16=60/BPM/4;let nextNote=0,step=0;
+let nextNote=0,step=0;
+const kick=(t,v)=>{const o=AC.createOscillator();o.type='sine';const g=AC.createGain();o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(45,t+.12);
+  g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+.22);o.connect(g);g.connect(musicBus);o.start(t);o.stop(t+.25);};
+const clap=(t,v)=>{for(let i=0;i<3;i++)noiseHit(t+i*.011,.1,v,'bandpass',1500,musicBus,1.2);};
+const timbale=(t,hi,v)=>{tone(hi?560:400,t,.16,'triangle',v);noiseHit(t,.05,v*.6,'highpass',3500);};
+/* ---- cozy tune (free ride): 100 BPM, C major, lazy swing ---- */
 const CHORDS=[[60,64,67,71],[57,60,64,67],[53,57,60,64],[55,59,62,65]],ROOTS=[48,45,41,43];
 const MEL=[
   [76,-1,74,76,-1,79,-1,76,74,-1,72,-1,74,-1,-1,-1],
@@ -856,20 +870,58 @@ const MEL2=[
   [77,-1,-1,72,-1,-1,69,-1,72,-1,74,-1,76,-1,77,-1],
   [79,-1,-1,74,-1,-1,71,-1,72,-1,71,-1,67,-1,-1,-1]];
 const ARP=[0,1,2,3,2,1,2,1];
+function playCozy(s,bar,cycle,t,enter){
+  const ch=CHORDS[bar];
+  if(enter)[72,76,79].forEach((m,i)=>steel(m,t+i*.09,.1));
+  if(s%2===0)marimba(ch[ARP[s/2]],t,.16);
+  if(s===0||s===6||s===8||s===14)bassN(ROOTS[bar]+(s===6||s===14?7:0),t,.3);
+  if(s%2===0)noiseHit(t,.04,s%4===2?.09:.045,'highpass',7000);
+  if(s===4||s===12)conga(t,true,.12);if(s===10)conga(t,false,.14);if(s===15&&bar===3)conga(t,true,.1);
+  if(cycle%3!==0){const mel=cycle%2?MEL2:MEL;const n=mel[bar][s];if(n>0)steel(n,t,.17);}
+  if(cycle%3===0&&s===0)steel(ch[2]+12,t,.06);
+}
+/* ---- race tune: 132 BPM, D major (I–V–vi–IV), soca-ish drive ---- */
+const RCH=[[62,66,69],[61,64,69],[62,66,71],[62,67,71]],RROOT=[50,45,47,43];
+const RBASS=[0,null,null,12,null,null,0,null,0,null,12,7,null,null,0,null];
+const RMEL=[
+  [74,-1,76,78,-1,81,-1,78,76,-1,74,-1,76,78,-1,-1],
+  [76,-1,73,76,-1,81,-1,76,73,-1,71,-1,73,76,-1,-1],
+  [74,-1,78,83,-1,81,-1,78,79,-1,78,-1,76,74,-1,-1],
+  [71,-1,74,79,-1,78,-1,76,74,76,78,-1,81,-1,83,-1]];
+const RMEL2=[
+  [81,-1,-1,78,-1,-1,81,-1,83,-1,81,-1,78,-1,76,-1],
+  [76,-1,-1,73,-1,-1,76,-1,78,-1,76,-1,73,-1,69,-1],
+  [78,-1,-1,74,-1,-1,78,-1,79,-1,81,-1,83,-1,81,-1],
+  [79,-1,78,-1,76,-1,74,-1,71,-1,74,-1,78,-1,81,-1]];
+function playRace(s,bar,cycle,t,enter){
+  const ch=RCH[bar],root=RROOT[bar],fin=race.active&&race.lap>=race.laps;
+  if(enter){noiseHit(t,1.4,.22,'highpass',3500);kick(t,.6);}
+  if(s%4===0)kick(t,.5);
+  if(s===4||s===12)clap(t,.11);
+  noiseHit(t,.03,s%2?.028:.05,'highpass',8000);
+  if(s===3||s===6||s===14)conga(t,true,.1);if(s===10||s===11)conga(t,false,.12);
+  if(bar===3&&s>=12)timbale(t,s%2===0,.12);
+  const bo=RBASS[s];if(bo!==null)bassN(root+bo,t,.3);
+  if(s===2||s===6||s===10||s===14)ch.forEach(m=>marimba(m+12,t,.06));
+  const n=(cycle%2?RMEL2:RMEL)[bar][s];if(n>0){steel(n,t,.15);if(fin)steel(n+12,t,.05);}
+  if(fin&&s%2===1)marimba(ch[(s>>1)%3]+24,t,.045);
+}
+const SONGS={cozy:{bpm:100,swing:1.14,play:playCozy},race:{bpm:132,swing:1.06,play:playRace}};
+let song='cozy',songReq=null,songReqAt=0;
+// Ask for a tune change; it lands on the next beat at or after `delay` seconds from now.
+function requestSong(name,delay=0){
+  if(name===song){songReq=null;return;}
+  if(songReq===name)return;
+  songReq=name;songReqAt=(AC?AC.currentTime:0)+delay;
+}
 function scheduler(){
   if(!AC)return;
   while(nextNote<AC.currentTime+.15){
-    const t=nextNote,s=step%16,bar=Math.floor(step/16)%4,cycle=Math.floor(step/64);
-    if(musicOn){
-      const ch=CHORDS[bar];
-      if(s%2===0)marimba(ch[ARP[s/2]],t,.16);
-      if(s===0||s===6||s===8||s===14)bassN(ROOTS[bar]+(s===6||s===14?7:0),t,.3);
-      if(s%2===0)noiseHit(t,.04,s%4===2?.09:.045,'highpass',7000);
-      if(s===4||s===12)conga(t,true,.12);if(s===10)conga(t,false,.14);if(s===15&&bar===3)conga(t,true,.1);
-      if(cycle%3!==0){const mel=cycle%2?MEL2:MEL;const n=mel[bar][s];if(n>0)steel(n,t,.17);}
-      if(cycle%3===0&&s===0)steel(ch[2]+12,t,.06);
-    }
-    nextNote+=S16*(step%2===0?1.14:.86);step++;
+    let enter=false;
+    if(songReq&&nextNote>=songReqAt&&step%4===0){song=songReq;songReq=null;step=0;enter=true;}
+    const S=SONGS[song],t=nextNote,s=step%16,bar=Math.floor(step/16)%4,cycle=Math.floor(step/64);
+    if(musicOn)S.play(s,bar,cycle,t,enter);
+    nextNote+=60/S.bpm/4*(step%2===0?S.swing:2-S.swing);step++;
   }
 }
 const sfx={
@@ -916,6 +968,7 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>{keys[e.code]=false;});
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false;});
 $('title').addEventListener('pointerdown',()=>{initAudio();startGame();});
+$('soundBtn').addEventListener('pointerdown',e=>{e.stopPropagation();initAudio();}); // sound on, stay on the title screen
 function bindTouch(id,k){const el=$(id);const on=e=>{e.preventDefault();touch[k]=true;el.classList.add('down');initAudio();};const off=e=>{e.preventDefault();touch[k]=false;el.classList.remove('down');};
   el.addEventListener('pointerdown',on);el.addEventListener('pointerup',off);el.addEventListener('pointercancel',off);el.addEventListener('pointerleave',off);}
 bindTouch('tL','L');bindTouch('tR','R');bindTouch('tBoost','boost');bindTouch('tBrake','brake');
@@ -1239,6 +1292,7 @@ function updateCamera(dt){
 /* ---------- audio per frame ---------- */
 function updateAudio(){
   if(!AC||!engine)return;const t=AC.currentTime,sp=Math.abs(P.speed);
+  requestSong(race.active?'race':'cozy',race.active?0:1.4); // finishing waits for the fanfare
   const play=state==='play';
   const f=play?(42+sp*2.3+(P.air?35:0)+(P.boosting?18:0)):34;
   engine.o1.frequency.setTargetAtTime(f,t,.06);engine.o2.frequency.setTargetAtTime(f*.5+1.5,t,.06);
@@ -1290,11 +1344,11 @@ async function boot(){
   document.querySelectorAll('.logo .w').forEach((w,wi)=>{[...w.dataset.t].forEach((ch,i)=>{const s=document.createElement('span');s.className='l';s.textContent=ch;s.style.animationDelay=(-(i*0.14+wi*0.5))+'s';w.appendChild(s);});});
   try{await Promise.race([document.fonts.load('44px Bungee'),new Promise(r=>setTimeout(r,1500))]);}catch(e){}
   buildBanner();updateGateColors();if(duckUnlocked)showDuck(true);resize();resetPlayer(false);applyTOD(0);
-  state='title';$('loading').classList.add('off');
+  state='title';$('loading').classList.add('off');initAudio(); // plays right away if the browser allows autoplay
   requestAnimationFrame(t=>{last=t;frame(t);});
 }
 boot();
-window.__game={P,input,ramps,race,gates,stars,balls,duck,get goals(){return goals;},startGame,setTOD,get state(){return state;}};
+window.__game={P,input,ramps,race,gates,stars,balls,duck,get goals(){return goals;},get song(){return song;},get audioState(){return AC?AC.state:'none';},get songReq(){return songReq;},startGame,setTOD,get state(){return state;}};
 </script>
 </body>
 </html>
