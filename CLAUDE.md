@@ -24,6 +24,7 @@ Guidance for working on Coconut Coast, a cozy late-90s style 3D jet-ski game.
 - **Palm frond sway** comes from a per-vertex `sway` attribute (0 to 1), animated in `propMat.onBeforeCompile`. Moving objects should use `dynMat` (no sway hook) and be updated each frame in `updateWorld()`.
 - **Collisions:** `obstacles` holds `{x, z, r, top}` circles (buoys, posts, rocks, arches, boats, lighthouse). `ramps` holds `{x, z, dx, dz, L, W, H}` wedges (see `rampLocal`). Land is resolved from the `terrainH` gradient. The world is clamped at `WORLD_R` (470).
 - **Race flow:** gates are checked by the sign of `(P - gate)·dir` flipping from negative to positive within `RING_R`. Only the next gate is tested (gate 0 when no race is active). `passGate` handles laps, finishing and the best time (`localStorage` key `coconutcoast.best`, always wrapped in try/catch).
+- **Beach-ball goals (easter egg):** each ball keeps its own per-gate `sides` and scores in `ballGoal` when it crosses *any* ring in either direction. Balls stay where they are after scoring, and a ball can't score through the same ring twice in a row (`lastGate`), so it can't be farmed by nudging it back and forth. The goal counter HUD stays hidden until the first goal. At 3 goals the giant rubber `duck` rises near the pier end and fireworks go off. The unlock is saved in `localStorage` under `coconutcoast.duck`; clear that key to see the reveal again. One extra ball floats just ahead of the start ring. It's placed without using `rng`, so the world layout doesn't shift.
 - **Rendering resolution** is intentionally low (`RES` modes). The canvas is CSS-scaled, with `image-rendering: pixelated` in the chunky modes. Particle size scales with `pMat.uniforms.uScale`.
 - **Audio** is created lazily on the first user gesture (`initAudio`), because browsers block autoplay. Music is a lookahead step sequencer (`scheduler`, 100 BPM swung 16ths). Sound effects live in the `sfx` object.
 
@@ -41,7 +42,7 @@ There's no test suite. Verify changes by running the game.
    ```
 
    Install `playwright-core` in a scratch directory, not in this repo. Listen for `pageerror` and console errors. A favicon 404 is expected.
-3. `window.__game` exposes `{P, input, ramps, race, gates, stars, startGame, setTOD, state}` for scripted checks. `startGame()` skips the title screen. Driving works by dispatching `KeyboardEvent`s with `code` (e.g. `KeyW`) on `window`. An autopilot that steers toward `gates[race.next]` is a good way to exercise the course, ramps and tricks.
+3. `window.__game` exposes `{P, input, ramps, race, gates, stars, balls, duck, goals, startGame, setTOD, state}` for scripted checks. `startGame()` skips the title screen. Driving works by dispatching `KeyboardEvent`s with `code` (e.g. `KeyW`) on `window`. An autopilot that steers toward `gates[race.next]` is a good way to exercise the course, ramps and tricks.
 4. Take screenshots at each time of day (`setTOD(0|1|2)`) after any visual change. Swiftshader runs slowly, and `dt` is capped at 0.05, so game time moves slower than wall time.
 
 ## Style

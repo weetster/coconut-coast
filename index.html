@@ -30,6 +30,10 @@ canvas#game.pix{image-rendering:pixelated;image-rendering:crisp-edges}
 #tally{position:absolute;right:18px;top:14px;text-align:right;line-height:1.05}
 #tally .stars{font-size:30px;color:var(--sun)}
 #tally .score{font-size:18px;color:#fff;margin-top:6px}
+#tally .goals{font-size:18px;color:#bff6ff;margin-top:6px;display:none}
+#tally .goals.on{display:block;animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
+.bb{display:inline-block;width:.85em;height:.85em;border-radius:50%;vertical-align:-.08em;border:2px solid var(--ink);
+  background:conic-gradient(#ff3b3b 0 60deg,#fff 0 120deg,#2f7bff 0 180deg,#ffd23a 0 240deg,#fff 0 300deg,#3fdc7a 0)}
 #speedo{position:absolute;right:20px;bottom:18px;text-align:right}
 #speedo .v{font-size:46px;color:#fff;line-height:1}
 #speedo .u{font-size:14px;color:var(--sea);font-family:'Bungee'}
@@ -103,6 +107,7 @@ canvas#game.pix{image-rendering:pixelated;image-rendering:crisp-edges}
   <div id="tally" class="bung ol">
     <div class="stars">★ <span id="starEl">0</span><small style="font-size:.6em">/40</small></div>
     <div class="score" id="scoreEl">0 PTS</div>
+    <div class="goals" id="goalWrap"><span class="bb"></span> <span id="goalEl">0 GOALS</span></div>
   </div>
   <canvas id="map" width="150" height="150"></canvas>
   <div id="speedo" class="bung ol">
@@ -664,7 +669,10 @@ const balls=[];
   const g=B.geometry();
   const s=window.__pier.s;
   for(let k=0;k<5;k++){const x=s.x+s.nx*rand(10,40)+s.nz*rand(-25,25),z=s.z+s.nz*rand(10,40)-s.nx*rand(-25,25);if(terrainH(x,z)>-1)continue;
-    const m=new THREE.Mesh(g,dynMat);scene.add(m);balls.push({m,x,z,vx:0,vz:0,q:new THREE.Quaternion()});}
+    const m=new THREE.Mesh(g,dynMat);scene.add(m);balls.push({m,x,z,vx:0,vz:0,q:new THREE.Quaternion(),sides:[],cd:0,lastGate:-1});}
+  // one ball floats just ahead of the start ring, ready to be nudged through
+  const g0=gates[0],bx=g0.x-g0.dx*18+g0.dz*3,bz=g0.z-g0.dz*18-g0.dx*3;
+  {const m=new THREE.Mesh(g,dynMat);scene.add(m);balls.push({m,x:bx,z:bz,vx:0,vz:0,q:new THREE.Quaternion(),sides:[],cd:0,lastGate:-1});}
 }
 
 // dolphins
@@ -693,6 +701,26 @@ const gulls=[];
     const I=pick(ISLANDS.slice(0,3));gulls.push({g,L,R,cx:I.x+rand(-40,40),cz:I.z+rand(-40,40),r:rand(25,70),h:rand(24,48),w:rand(.15,.3)*(rng()<.5?-1:1),ph:rand(0,TAU)});
   }
 }
+
+// Easter egg: a giant rubber duck that surfaces after enough beach-ball goals
+const duck={g:new THREE.Group(),on:false,rise:0,x:0,z:0,honkCD:0,squash:0,yaw:0,fw:0};
+{
+  const B=new Builder(),Y=0xffd93a,Y2=0xffc62a,OR=0xff8a1a;
+  B.add(new THREE.SphereGeometry(1,12,8),Y,M([0,.6,0],[0,0,0],[1.5,1,2]),{jitter:.04});
+  B.add(new THREE.ConeGeometry(.55,1.1,6),Y,M([0,1.05,-1.85],[-.93,0,0]));
+  for(const s of [-1,1])B.add(new THREE.SphereGeometry(1,8,6),Y2,M([s*1.3,.85,-.2],[0,0,0],[.35,.6,1.1]),{jitter:.04});
+  B.add(new THREE.SphereGeometry(.9,12,8),Y,M([0,2.25,1.05]),{jitter:.04});
+  B.add(box(.95,.22,.85),OR,M([0,2.08,1.95]));B.add(box(.8,.14,.7),0xe8701a,M([0,1.9,1.85]));
+  B.add(box(1.15,.22,.1),0x111122,M([0,2.5,1.86]));for(const s of [-1,1])B.add(box(.42,.3,.1),0x111122,M([s*.3,2.44,1.88]));
+  B.add(box(.06,.06,.7),0x111122,M([.6,2.5,1.5]));B.add(box(.06,.06,.7),0x111122,M([-.6,2.5,1.5]));
+  B.add(cyl(.62,.7,.32,10),0xffffff,M([0,2.95,1.0]));B.add(cyl(.72,.72,.08,10),0x2f7bff,M([0,2.95,1.0]));
+  const m=B.mesh(dynMat);m.scale.setScalar(3.6);duck.g.add(m);duck.mesh=m;duck.g.rotation.order='YXZ';duck.g.visible=false;scene.add(duck.g);
+  const pr=window.__pier,ex=pr.s.x+pr.s.nx*(pr.len+26),ez=pr.s.z+pr.s.nz*(pr.len+26);
+  duck.x=ex+pr.s.nz*14;duck.z=ez-pr.s.nx*14;duck.yaw=Math.atan2(-pr.s.nx,-pr.s.nz);
+}
+let duckUnlocked=false;try{duckUnlocked=localStorage.getItem('coconutcoast.duck')==='1';}catch(e){}
+function showDuck(instant){if(duck.on)return;duck.on=true;duck.g.visible=true;duck.rise=instant?1:0;obstacles.push({x:duck.x,z:duck.z,r:6.5,top:20});}
+const fireworks=[];
 
 /* finalize static meshes */
 const props=P_B.mesh(propMat);scene.add(props);
@@ -843,6 +871,17 @@ const sfx={
   bump(){if(!AC)return;const t=AC.currentTime;tone(90,t,.25,'sine',.4,sfxBus);noiseHit(t,.12,.2,'lowpass',500,sfxBus);},
   boost(){if(!AC)return;const t=AC.currentTime;const f=noiseHit(t,.7,.18,'bandpass',400,sfxBus,2);f.frequency.setValueAtTime(400,t);f.frequency.exponentialRampToValueAtTime(3000,t+.6);},
   fanfare(){if(!AC)return;const t=AC.currentTime;[[72,0],[76,.12],[79,.24],[84,.36],[79,.6],[84,.72]].forEach(([m,d])=>{steel(m,t+d,.3);tone(mtof(m-12),t+d,.4,'triangle',.1,sfxBus);});},
+  goal(){if(!AC)return;const t=AC.currentTime;
+    for(let i=0;i<2;i++){const o=AC.createOscillator();o.type='sine';o.frequency.value=2900;const l=AC.createOscillator();l.frequency.value=28;const lg=AC.createGain();lg.gain.value=180;l.connect(lg);lg.connect(o.frequency);
+      const g=AC.createGain();const t0=t+i*.22;g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(.08,t0+.02);g.gain.setValueAtTime(.08,t0+.14);g.gain.exponentialRampToValueAtTime(.0001,t0+.2);
+      o.connect(g);g.connect(sfxBus);o.start(t0);l.start(t0);o.stop(t0+.25);l.stop(t0+.25);}
+    const s=AC.createBufferSource();s.buffer=noiseBuf;s.loop=true;const f=AC.createBiquadFilter();f.type='bandpass';f.frequency.value=1100;f.Q.value=.5;const g=AC.createGain();
+    g.gain.setValueAtTime(0,t+.3);g.gain.linearRampToValueAtTime(.22,t+.6);g.gain.exponentialRampToValueAtTime(.0001,t+2.4);s.connect(f);f.connect(g);g.connect(sfxBus);s.start(t+.3);s.stop(t+2.5);
+    [72,76,79,84,88].forEach((m,i)=>steel(m,t+.35+i*.07,.3));},
+  honk(){if(!AC)return;const t=AC.currentTime;for(let i=0;i<2;i++){const t0=t+i*.3;const f=AC.createBiquadFilter();f.type='bandpass';f.frequency.value=950;f.Q.value=3;const g=AC.createGain();
+    g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(.3,t0+.02);g.gain.exponentialRampToValueAtTime(.0001,t0+.24);f.connect(g);g.connect(sfxBus);
+    for(const fr of [233,247]){const o=AC.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(fr*1.08,t0);o.frequency.exponentialRampToValueAtTime(fr*.9,t0+.22);o.connect(f);o.start(t0);o.stop(t0+.26);}}},
+  firework(){if(!AC)return;const t=AC.currentTime;noiseHit(t,.35,.3,'lowpass',900,sfxBus);for(let i=0;i<8;i++)noiseHit(t+.15+Math.random()*.5,.04,.08,'highpass',5000,sfxBus);},
   blip(){if(!AC)return;tone(880,AC.currentTime,.08,'square',.05,sfxBus);},
   dolphin(){if(!AC)return;const t=AC.currentTime;for(let i=0;i<5;i++){const o=AC.createOscillator();o.type='sine';const g=AC.createGain();o.frequency.setValueAtTime(2400+i*200,t+i*.06);o.frequency.exponentialRampToValueAtTime(3600,t+i*.06+.05);g.gain.setValueAtTime(.025,t+i*.06);g.gain.exponentialRampToValueAtTime(.0001,t+i*.06+.06);o.connect(g);g.connect(sfxBus);o.start(t+i*.06);o.stop(t+i*.06+.08);}}
 };
@@ -890,7 +929,7 @@ function readInput(dt){
    ===================================================================== */
 const G=21;
 const P={x:0,z:0,y:0,vy:0,vx:0,vz:0,h:0,speed:0,air:false,airT:0,spin:0,onRamp:false,boost:.5,lastSurf:0,pitch:0,roll:0,boosting:false,bumpCD:0};
-let state='loading',T=0,score=0,starCount=0,shake=0,camYaw=0;
+let state='loading',T=0,score=0,starCount=0,shake=0,camYaw=0,goals=0;
 const race={active:false,next:0,lap:0,time:0,laps:3,best:null};
 try{const b=parseFloat(localStorage.getItem('coconutcoast.best'));if(b>0)race.best=b;}catch(e){}
 const CAMS=[{name:'Chase cam',d:11,h:4.2,look:1.7},{name:'Close cam',d:7,h:2.6,look:1.5},{name:'Sky cam',d:20,h:9,look:2.2}];let camIdx=0;
@@ -1079,7 +1118,12 @@ function updateWorld(dt){
     if(terrainH(b.x,b.z)>-.6){b.vx*=-.6;b.vz*=-.6;b.x+=b.vx*dt*2;b.z+=b.vz*dt*2;}
     const sp=Math.hypot(b.vx,b.vz);if(sp>.01){_v.set(b.vz,0,-b.vx).normalize();b.q.premultiply(new THREE.Quaternion().setFromAxisAngle(_v,sp*dt/1.1));}
     b.m.quaternion.copy(b.q);b.m.position.set(b.x,waveH(b.x,b.z,T)+.55,b.z);
+    b.cd-=dt;
+    for(let i=0;i<NG;i++){const g=gates[i],dx=b.x-g.x,dz=b.z-g.z,side=dx*g.dx+dz*g.dz,lat=Math.abs(dx*g.dz-dz*g.dx),prev=b.sides[i];b.sides[i]=side;
+      if(state==='play'&&prev!==undefined&&b.cd<=0&&i!==b.lastGate&&(prev<0)!==(side<0)&&Math.abs(side)<6&&lat<RING_R-.9){b.lastGate=i;ballGoal(b,g);break;}}
   }
+  updateDuck(dt);
+  for(let i=fireworks.length-1;i>=0;i--){const f=fireworks[i];f.t-=dt;if(f.t<=0){burst(f.x,f.y,f.z);fireworks.splice(i,1);}}
   // dolphins
   dolphinTimer-=dt;
   if(dolphinTimer<=0){
@@ -1104,6 +1148,37 @@ function updateWorld(dt){
     const f=Math.sin(T*7+g.ph)*.5*(Math.sin(T*.7+g.ph)>-.3?1:.1);g.L.rotation.z=f;g.R.rotation.z=-f;}
   beamPivot.rotation.y=T*.8;
   updateParticles(dt,T);
+}
+
+/* ---------- beach-ball goals & the duck ---------- */
+const CONFETTI=[0xff3b3b,0xffd23a,0x2f7bff,0x3fdc7a,0xff7ab0,0xffffff];
+function burst(x,y,z,n=70){const c=pick(CONFETTI),c2=pick(CONFETTI);for(let k=0;k<n;k++){const a=rand(0,TAU),e=Math.acos(rand(-1,1)),s=rand(10,15);
+  spawn(x,y,z,Math.sin(e)*Math.cos(a)*s,Math.cos(e)*s,Math.sin(e)*Math.sin(a)*s,rand(1.2,1.8),.9,.25,k%3?c:c2,5);}sfx.firework();}
+function ballGoal(b,g){
+  goals++;b.cd=1.5;score+=500;P.boost=Math.min(1,P.boost+.3);
+  const w=$('goalWrap');w.classList.remove('on');void w.offsetWidth;w.classList.add('on');
+  for(let k=0;k<90;k++){const a=rand(0,TAU),s=rand(3,10);spawn(g.x,RING_R+2,g.z,Math.cos(a)*s,rand(4,14),Math.sin(a)*s,rand(1.2,2),.5,.3,pick(CONFETTI),9);}
+  sfx.goal();shake=.15;
+  if(goals===3&&!duck.on){
+    flash('HONK HONK?!','Something big is stirring by the pier…',3.2);
+    setTimeout(()=>{showDuck(false);sfx.honk();for(let k=0;k<9;k++)fireworks.push({t:.6+k*.55,x:duck.x+rand(-25,25),y:rand(40,62),z:duck.z+rand(-25,25)});},1200);
+    try{localStorage.setItem('coconutcoast.duck','1');}catch(e){}
+  }else if(goals%5===0){flash('BEACH BALL LEGEND!',`${goals} goals! +500`,2);for(let k=0;k<3;k++)fireworks.push({t:.3+k*.4,x:g.x+rand(-10,10),y:rand(30,45),z:g.z+rand(-10,10)});}
+  else flash(goals===1?'GOOOAL!':'GOAL!',goals===1?'Beach ball through the ring! +500':`${goals} goals · +500`,1.8);
+  if(duck.on&&goals!==3)fireworks.push({t:.4,x:g.x,y:35,z:g.z});
+}
+function updateDuck(dt){
+  if(!duck.on)return;
+  duck.rise=Math.min(1,duck.rise+dt/2.6);const e=1-Math.pow(1-duck.rise,3);
+  const wy=waveH(duck.x,duck.z,T);duck.honkCD-=dt;duck.squash=Math.max(0,duck.squash-dt*2.5);
+  const d=Math.hypot(P.x-duck.x,P.z-duck.z);
+  if(state==='play'&&d<30){duck.yaw+=angDiff(duck.yaw,Math.atan2(P.x-duck.x,P.z-duck.z))*Math.min(1,dt*1.5);
+    if(d<20&&duck.honkCD<=0&&duck.rise>=1){sfx.honk();duck.honkCD=4;duck.squash=1;}}
+  else duck.yaw+=dt*.15;
+  duck.g.position.set(duck.x,lerp(-14,wy-1.2,e),duck.z);
+  duck.g.rotation.set(Math.sin(T*1.1)*.05,duck.yaw,Math.sin(T*.9)*.07);
+  const sq=Math.sin(duck.squash*Math.PI)*.18;duck.mesh.scale.set(3.6*(1+sq),3.6*(1-sq),3.6*(1+sq));
+  if(duck.rise<1&&rng()<.6)splash(duck.x+rand(-7,7),duck.z+rand(-7,7),3,.8,T);
 }
 
 /* ---------- player visuals ---------- */
@@ -1167,7 +1242,7 @@ function updateHUD(dt){
   setText('timeEl',race.active?fmt(race.time):'');
   setText('bestEl',race.best?'BEST '+fmt(race.best):'');
   setText('hintEl',race.active?'':'Ride through the green ring to race!');
-  setText('starEl',String(starCount));setText('scoreEl',score+' PTS');
+  setText('starEl',String(starCount));setText('goalEl',goals===1?'1 GOAL':goals+' GOALS');setText('scoreEl',score+' PTS');
   setText('speedEl',String(Math.round(Math.hypot(P.vx,P.vz)*3.6)));
   $('boostFill').style.width=(P.boost*100).toFixed(1)+'%';$('turbo').classList.toggle('full',P.boost>.99);
   if(msgTimer>0){msgTimer-=dt;if(msgTimer<=0)$('msg').classList.add('fade');}
@@ -1202,12 +1277,12 @@ async function boot(){
   // letters on the logo
   document.querySelectorAll('.logo .w').forEach((w,wi)=>{[...w.dataset.t].forEach((ch,i)=>{const s=document.createElement('span');s.className='l';s.textContent=ch;s.style.animationDelay=(-(i*0.14+wi*0.5))+'s';w.appendChild(s);});});
   try{await Promise.race([document.fonts.load('44px Bungee'),new Promise(r=>setTimeout(r,1500))]);}catch(e){}
-  buildBanner();updateGateColors();resize();resetPlayer(false);applyTOD(0);
+  buildBanner();updateGateColors();if(duckUnlocked)showDuck(true);resize();resetPlayer(false);applyTOD(0);
   state='title';$('loading').classList.add('off');
   requestAnimationFrame(t=>{last=t;frame(t);});
 }
 boot();
-window.__game={P,input,ramps,race,gates,stars,startGame,setTOD,get state(){return state;}};
+window.__game={P,input,ramps,race,gates,stars,balls,duck,get goals(){return goals;},startGame,setTOD,get state(){return state;}};
 </script>
 </body>
 </html>
