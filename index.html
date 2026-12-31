@@ -641,8 +641,17 @@ function arch(cx,cz,dx,dz,R=11,tube=2.4,show=true){
 const starGeo=(()=>{const s=new THREE.Shape();for(let i=0;i<10;i++){const r=i%2?.55:1.35,a=i/10*TAU+Math.PI/2;i?s.lineTo(Math.cos(a)*r,Math.sin(a)*r):s.moveTo(Math.cos(a)*r,Math.sin(a)*r);}
   const g=new THREE.ExtrudeGeometry(s,{depth:.45,bevelEnabled:false});g.center();return g;})();
 const starMat=new THREE.MeshLambertMaterial({color:0xffd23a,emissive:0x8a5200,flatShading:true});
+// soft glow for the stars: invisible by day, faint at dusk, bright at night (driven by applyTOD)
+const glowTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);
+  g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.25,'rgba(255,255,255,.5)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return new THREE.CanvasTexture(c);})();
+const haloMat=new THREE.SpriteMaterial({map:glowTex,color:0xffd86a,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,fog:false});
+const starReflMat=new THREE.MeshBasicMaterial({map:glowTex,color:0xffb840,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,fog:false});
+const starReflGeo=new THREE.PlaneGeometry(5.5,5.5).rotateX(-Math.PI/2);
 const stars=[];
-function addStar(x,y,z){const m=new THREE.Mesh(starGeo,starMat);m.position.set(x,y,z);scene.add(m);stars.push({m,x,y,z,got:false,ph:rand(0,TAU),anim:0});}
+function addStar(x,y,z){const m=new THREE.Mesh(starGeo,starMat);m.position.set(x,y,z);scene.add(m);
+  const halo=new THREE.Sprite(haloMat);halo.renderOrder=4;halo.scale.setScalar(6);m.add(halo);
+  const refl=new THREE.Mesh(starReflGeo,starReflMat);refl.renderOrder=4;scene.add(refl);
+  stars.push({m,x,y,z,halo,refl,got:false,ph:rand(0,TAU),anim:0});}
 ramps.forEach(r=>{const ys=[5.2,6.0,5.2];for(let k=0;k<3;k++)addStar(r.x+r.dx*(r.L+8+k*8),ys[k],r.z+r.dz*(r.L+8+k*8));});
 for(const i of [0,2,3,5,6,8,9,11]){const a=gates[i],b=gates[(i+1)%NG];if(i===6||i===2){addStar(lerp(a.x,b.x,.5),1.7,lerp(a.z,b.z,.5));continue;}addStar(lerp(a.x,b.x,.5)+rand(-3,3),1.7,lerp(a.z,b.z,.5)+rand(-3,3));}
 {let n=0,k=0;while(stars.length<40&&k<4000){k++;const a=rand(0,TAU),d=rand(60,440),x=Math.cos(a)*d,z=Math.sin(a)*d;const h=terrainH(x,z);
@@ -773,7 +782,7 @@ const TODS=[
   {name:'Golden Hour',top:0x3a4fa0,hor:0xffb070,fog:0xf7b98a,sunCol:0xffa860,sunI:2.0,hemiS:0xffc9a0,hemiG:0x8a6a8a,hemiI:1.45,deep:0x2558a8,shallow:0x5ad0c4,sky:0xffc79a,sunDir:[.2,.14,-.97],cloud:0xffcfa8,mount:0x9a7aa8,night:.2,near:140,far:850},
   {name:'Starry Night',top:0x040a24,hor:0x1c3062,fog:0x16264f,sunCol:0xc8d8ff,sunI:.8,hemiS:0x6a88c8,hemiG:0x2a3458,hemiI:1.5,deep:0x0a2a5a,shallow:0x177a8a,sky:0x3a5490,sunDir:[-.3,.5,-.8],cloud:0x4a5a88,mount:0x1a2a55,night:1,near:110,far:700},
 ];
-const cur={};
+const cur={};const _starHot=new THREE.Color(1,.8,.3);
 function todSnapshot(src){const o={};for(const k in src){const v=src[k];if(typeof v==='number'&&k!=='sunI'&&k!=='hemiI'&&k!=='night'&&k!=='near'&&k!=='far')o[k]=new THREE.Color(v);else if(Array.isArray(v))o[k]=new THREE.Vector3(...v).normalize();else o[k]=v;}return o;}
 let todIdx=0,todFrom=todSnapshot(TODS[0]),todTo=todFrom,todT=1;
 Object.assign(cur,todSnapshot(TODS[0]));
@@ -791,7 +800,8 @@ function applyTOD(dt){
   mountMat.color.copy(cur.fog).lerp(cur.mount,.55);
   farSea.material.color.copy(cur.fog).lerp(cur.deep,.35);
   beamPivot.userData.mat.opacity=.28*cur.night;
-  starMat.emissive.setRGB(.55,.33,0).multiplyScalar(1+cur.night*.6);
+  const glow=Math.sqrt(clamp(cur.night,0,1));haloMat.opacity=glow*.85;starReflMat.opacity=glow*.45;haloMat.visible=starReflMat.visible=glow>.01;
+  starMat.emissive.setRGB(.55,.33,0).lerp(_starHot,glow*.8);
 }
 
 /* =====================================================================
@@ -1102,8 +1112,10 @@ function updateWorld(dt){
   for(const b of buoys){const u=b.userData;b.position.set(u.x,waveH(u.x,u.z,T)-.1,u.z);b.rotation.z=Math.sin(T*1.7+u.ph)*.12;b.rotation.x=Math.cos(T*1.3+u.ph)*.12;}
   // stars
   for(const s of stars){
-    if(s.got){if(s.anim>0){s.anim-=dt;const k=1-s.anim/.4;s.m.scale.setScalar(1+k*1.2);s.m.position.y+=dt*8;s.m.rotation.y+=dt*20;if(s.anim<=0)s.m.visible=false;}continue;}
+    if(s.got){s.refl.visible=false;if(s.anim>0){s.anim-=dt;const k=1-s.anim/.4;s.m.scale.setScalar(1+k*1.2);s.m.position.y+=dt*8;s.m.rotation.y+=dt*20;if(s.anim<=0)s.m.visible=false;}continue;}
     s.m.position.y=s.y+Math.sin(T*2+s.ph)*.3;s.m.rotation.y=T*2.2+s.ph;
+    s.halo.scale.setScalar(5.6+Math.sin(T*3+s.ph)*.7);
+    s.refl.position.set(s.x,waveH(s.x,s.z,T)+.08,s.z);s.refl.scale.setScalar(.85+.15*Math.sin(T*2+s.ph)*(s.y<3?1:0)+(s.y<3?0:-.25));
     if(state==='play'){const dx=P.x-s.x,dz=P.z-s.z,dy=(P.y+1)-s.m.position.y;if(dx*dx+dz*dz+dy*dy<10){
       s.got=true;s.anim=.4;starCount++;score+=50;P.boost=Math.min(1,P.boost+.1);sfx.star();
       for(let k=0;k<16;k++)spawn(s.x,s.m.position.y,s.z,rand(-5,5),rand(1,7),rand(-5,5),rand(.4,.8),.45,.1,0xffe14a,10);
