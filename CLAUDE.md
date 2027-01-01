@@ -38,7 +38,7 @@ Guidance for working on Coconut Coast, a cozy late-90s style 3D jet-ski game.
 
 ## Testing
 
-**Run the smoke test before pushing to `main`:** `cd test && npm install && npm test`. It takes a few seconds and needs a Chrome or Chromium (it looks in the usual places; set `CHROME=/path/to/chrome` otherwise). It fails on page, console or shader errors, stars or gates that aren't over open water, water or stars cut off from the start, and a 3-lap autopilot race that doesn't finish. If you upgrade three.js, change the version in `test/package.json` as well as the import map.
+**Run the smoke test before pushing to `main`:** `cd test && npm install && npm test`. It takes a few seconds and needs a Chrome or Chromium (it looks in the usual places; set `CHROME=/path/to/chrome` otherwise). It fails on page, console or shader errors, stars or gates that aren't over open water, water or stars cut off from the start, and a 3-lap autopilot race that doesn't finish. GitHub Actions also runs it on every pull request and push to `main` (`.github/workflows/smoke-test.yml`), but it doesn't hold back the deploy. If you upgrade three.js, change the version in `test/package.json` as well as the import map.
 
 It doesn't judge how anything looks, plays or sounds, so also check changes by running the game:
 
