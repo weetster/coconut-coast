@@ -4,7 +4,7 @@ A cozy little 3D jet-ski game with late-1990s beachfront vibes: low-poly islands
 
 **▶ Play it: https://weetster.github.io/coconut-coast/**
 
-Cruise around a sunny archipelago, race 3 laps through the ring gates, launch off stunt ramps, spin tricks in the air, and hunt down all 40 floating stars. Ride up onto any beach to hop off and explore the islands on foot. There's no way to lose, so you can just ride around and enjoy the sunset.
+Cruise around a wide, sunny archipelago, race 3 laps through the ring gates, launch off stunt ramps, spin tricks in the air, and hunt down all 40 floating stars. Ride up onto any beach to hop off and explore the islands on foot. There's no way to lose, so you can just ride around and enjoy the sunset.
 
 ## Controls
 
@@ -31,6 +31,7 @@ Cruise around a sunny archipelago, race 3 laps through the ring gates, launch of
 - **Tricks:** hit a ramp (or a big wave at speed), then hold left or right in the air to spin. Land a clean 360° or 720° for points and turbo. Miss the landing and you'll splash down. Tapping left or right just turns you a little, so you can line up your landing without losing speed.
 - **Turbo:** it refills when you pass through rings, collect stars, or land tricks.
 - **Stars:** 40 are scattered around. Some sit along the course, some float over the ramp landings, and the rest are tucked around the islands.
+- **Exploring:** the home islands sit in the middle of a big open sea. Ride out in any direction to find more: a maze of islets, a mountain, long sandbars, twin islands and turquoise shallows. The minimap scrolls along with you, and the green dot on its rim points back to the start ring.
 - **On foot:** ride onto any beach and you hop off and walk. The same keys move and turn you, and turbo makes you run. Walk into the water anywhere, or off the end of the pier, and the jet ski reappears under you. Going ashore during a race starts the same countdown as leaving the course.
 - **Saving:** your stars, points, best time, secrets and settings (camera, pixels, music, sound) are kept in your browser for next time. To start over, use **Reset progress** on the title screen.
 

@@ -216,19 +216,38 @@ const ISLANDS=[
   {x:228, z:250, r:30, h:7, s:5.9},
   {x:-330,z:-120,r:20, h:4, s:6.6},
 ];
+const HOME=ISLANDS.slice(); // the seeded decorations only ever pick from these, so adding land below doesn't shift them
+// the outer regions, with open ocean in between. [x,z,r,h]; `rocks` scatters sea rocks offshore (left out where channels are narrow)
+const REGIONS=[
+  {name:'islets',   x:700, z:110, rocks:0, land:[[0,0,34,6],[70,-34,28,5],[-62,-40,27,5],[18,74,31,6],[-66,44,28,4],[86,42,27,5],[6,-80,27,5],[-48,112,24,4],[136,-4,23,4]]},
+  {name:'mountain', x:130, z:-720,rocks:14,land:[[0,0,125,46],[165,70,32,8],[-150,-10,24,5]]},
+  {name:'sandbars', x:-710,z:-60, rocks:0, land:[[0,0,34,1],[28,46,28,1],[34,98,24,.6],[-14,-50,30,1],[-50,-96,26,.6],[-100,20,22,.6]],shoals:[[-40,0,95],[10,80,70],[-50,-80,70]]},
+  {name:'twins',    x:-220,z:690, rocks:12,land:[[0,0,76,22],[118,42,42,13],[-112,-34,30,7]]},
+  {name:'shallows', x:0,   z:0,   rocks:0, land:[[505,-470,17,3],[-560,-480,20,4],[-610,390,16,3]],shoals:[[500,-480,100],[470,540,115],[-600,400,80],[-330,-520,70]]},
+];
+REGIONS.forEach((g,k)=>{const at=([x,z,r,h],i,shoal)=>({x:g.x+x,z:g.z+z,r,h,s:(k*3.1+i*1.7+.9)%TAU,shoal});
+  g.land=g.land.map((a,i)=>at(a,i,false));ISLANDS.push(...g.land,...(g.shoals||[]).map((a,i)=>at(a,i+9,true)));});
+const reach=I=>I.r*(I.shoal?1.27:1.77); // beyond this an island adds nothing to the deep seabed (the wobbly outline is at most 1.26 r)
 function islandH(I,x,z){
-  const dx=x-I.x,dz=z-I.z,d2=dx*dx+dz*dz,lim=I.r*1.9;
+  const dx=x-I.x,dz=z-I.z,d2=dx*dx+dz*dz,lim=reach(I);
   if(d2>lim*lim) return -14;
   const d=Math.sqrt(d2),a=Math.atan2(dz,dx);
   const wob=1+0.13*Math.sin(3*a+I.s)+0.08*Math.sin(5*a+I.s*2.3)+0.05*Math.sin(8*a-I.s);
   const s=1-d/(I.r*wob);
+  if(I.shoal) return -14+smooth(0,0.6,s)*(10.8+0.6*Math.sin(x*0.07+I.s)*Math.sin(z*0.06-I.s)); // always stays under water
   if(s<0) return Math.max(-14,-2+s*30);
   const beach=-2+3.8*smooth(0,0.24,s);
+  if(s<=0.2) return beach; // no hill here, so skip the costly noise
   const n=0.55+0.9*fbm(x*0.025+I.s*7,z*0.025-I.s*3);
   return beach+I.h*Math.pow(smooth(0.2,1,s),1.4)*n;
 }
-function terrainH(x,z){let h=-14;for(let i=0;i<ISLANDS.length;i++){const v=islandH(ISLANDS[i],x,z);if(v>h)h=v;}return h;}
-const WORLD_R=470;
+const WORLD_R=940;
+// which islands can reach each 50-unit square, so terrainH stays cheap however many islands there are
+const IG=50,IGN=40,islandGrid=Array.from({length:IGN*IGN},(_,k)=>{const x=(k%IGN-IGN/2)*IG,z=(Math.floor(k/IGN)-IGN/2)*IG;
+  return ISLANDS.filter(I=>Math.hypot(clamp(I.x,x,x+IG)-I.x,clamp(I.z,z,z+IG)-I.z)<=reach(I));});
+function terrainH(x,z){
+  const i=Math.floor(x/IG)+IGN/2,j=Math.floor(z/IG)+IGN/2;if(!(i>=0&&j>=0&&i<IGN&&j<IGN))return -14;
+  const L=islandGrid[j*IGN+i];let h=-14;for(let k=0;k<L.length;k++){const v=islandH(L[k],x,z);if(v>h)h=v;}return h;}
 
 /* =====================================================================
    Renderer / scene
@@ -329,6 +348,7 @@ const clouds=new THREE.Group();scene.add(clouds);
   }
   const g=B.geometry();const m=new THREE.Mesh(g,cloudMat);m.material.vertexColors=false;clouds.add(m);
 }
+const mounts=new THREE.Group();scene.add(mounts);
 const mountMat=new THREE.MeshBasicMaterial({color:0x7fa8c8,fog:false});
 {
   const B=new Builder();
@@ -337,23 +357,23 @@ const mountMat=new THREE.MeshBasicMaterial({color:0x7fa8c8,fog:false});
     const g=new THREE.ConeGeometry(r,h,7,1);g.translate(0,h/2-8,0);
     B.add(g,0xffffff,M([Math.cos(a)*d,0,Math.sin(a)*d],[0,rand(0,TAU),0],[1,1,rand(.6,1)]),{jitter:0.1});
   }
-  const m=B.mesh(mountMat);m.material.vertexColors=true;scene.add(m);
+  const m=B.mesh(mountMat);m.material.vertexColors=true;mounts.add(m);
 }
 
 /* =====================================================================
    Terrain + heightmap texture
    ===================================================================== */
-const HM=512,HM_SIZE=1000;
+const HM=1024,HM_SIZE=2000;
 const hmData=new Uint8Array(HM*HM*4);
 for(let j=0;j<HM;j++)for(let i=0;i<HM;i++){
   const x=(i+.5)/HM*HM_SIZE-HM_SIZE/2,z=(j+.5)/HM*HM_SIZE-HM_SIZE/2;
-  const h=terrainH(x,z);const v=clamp(Math.round((h+14)/24*255),0,255);
-  const o=(j*HM+i)*4;hmData[o]=v;hmData[o+1]=v;hmData[o+2]=v;hmData[o+3]=255;
+  const h=terrainH(x,z),o=(j*HM+i)*4;if(h<=-14){hmData[o+3]=255;continue;}
+  const v=clamp(Math.round((h+14)/24*255),0,255);hmData[o]=v;hmData[o+1]=v;hmData[o+2]=v;hmData[o+3]=255;
 }
 const hmTex=new THREE.DataTexture(hmData,HM,HM,THREE.RGBAFormat);
 hmTex.magFilter=THREE.LinearFilter;hmTex.minFilter=THREE.LinearFilter;hmTex.needsUpdate=true;
 
-const TSEG=250,TCELL=HM_SIZE/TSEG;
+const TSEG=500,TCELL=HM_SIZE/TSEG;
 // height of the drawn ground: terrainH is smoother than the mesh, so feet on terrainH would float or sink
 function groundH(x,z){
   const u=(x+HM_SIZE/2)/TCELL,v=(z+HM_SIZE/2)/TCELL,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,H=(i,j)=>terrainH(i*TCELL-HM_SIZE/2,j*TCELL-HM_SIZE/2);
@@ -361,11 +381,16 @@ function groundH(x,z){
   const h=H(i+1,j+1);return h+(h01-h)*(1-a)+(h10-h)*(1-b);
 }
 {
-  const g=new THREE.PlaneGeometry(HM_SIZE,HM_SIZE,TSEG,TSEG);g.rotateX(-Math.PI/2);
+  // only squares with something above the deep seabed get triangles; one flat quad stands in for the rest
+  const N=TSEG+1,hs=new Float32Array(N*N),id=new Int32Array(N*N).fill(-1),P=[],ix=[],deep=-13.9;
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++)hs[j*N+i]=terrainH(i*TCELL-HM_SIZE/2,j*TCELL-HM_SIZE/2);
+  const vert=k=>{if(id[k]<0){id[k]=P.length/3;P.push(k%N*TCELL-HM_SIZE/2,hs[k],Math.floor(k/N)*TCELL-HM_SIZE/2);}return id[k];};
+  for(let j=0;j<TSEG;j++)for(let i=0;i<TSEG;i++){const a=j*N+i,b=a+N,c=b+1,d=a+1;if(Math.max(hs[a],hs[b],hs[c],hs[d])>deep)ix.push(vert(a),vert(b),vert(d),vert(b),vert(c),vert(d));}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setIndex(ix);
   const pos=g.attributes.position,col=new Float32Array(pos.count*3),c=new THREE.Color();
   const grassA=new THREE.Color(0x63c63d),grassB=new THREE.Color(0x3e9e34),rock=new THREE.Color(0xa39580),sand=new THREE.Color(0xf7e4a8),wet=new THREE.Color(0xe0c587);
   for(let i=0;i<pos.count;i++){
-    const x=pos.getX(i),z=pos.getZ(i),h=terrainH(x,z);pos.setY(i,h);
+    const x=pos.getX(i),z=pos.getZ(i),h=terrainH(x,z);
     const sl=Math.hypot(terrainH(x+2,z)-h,terrainH(x,z+2)-h)/2;
     const n=hash2(Math.floor(x*.6),Math.floor(z*.6))*.1-.05;
     const sandTop=2.4+vnoise(x*.05,z*.05)*1.6;
@@ -379,6 +404,7 @@ function groundH(x,z){
   g.setAttribute('color',new THREE.BufferAttribute(col,3));g.computeVertexNormals();
   const terrain=new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true}));
   scene.add(terrain);
+  const bed=new THREE.Mesh(new THREE.PlaneGeometry(HM_SIZE,HM_SIZE).rotateX(-Math.PI/2),new THREE.MeshLambertMaterial());bed.material.color.setRGB(.42,.6,.6);bed.position.y=-14.1;scene.add(bed);
 }
 
 /* =====================================================================
@@ -651,8 +677,8 @@ function arch(cx,cz,dx,dz,R=11,tube=2.4,show=true){
 {
   let placed=0;
   for(let k=0;k<900&&placed<46;k++){
-    const I=pick(ISLANDS),a=rand(0,TAU),d=I.r*rand(.85,1.35),x=I.x+Math.cos(a)*d,z=I.z+Math.sin(a)*d,h=terrainH(x,z);
-    if(Math.hypot(x,z)>WORLD_R-20)continue;
+    const I=pick(HOME),a=rand(0,TAU),d=I.r*rand(.85,1.35),x=I.x+Math.cos(a)*d,z=I.z+Math.sin(a)*d,h=terrainH(x,z);
+    if(Math.hypot(x,z)>450)continue;
     if(h>-0.2&&h<1.6&&rng()<.5){rock(P_B,x,h,z,rand(.6,1.6));placed++;continue;}
     if(h<-1&&h>-6&&distToCourse(x,z)>16&&isFree(x,z,4)){const s=rand(1.5,3.6);rock(P_B,x,h+s*.6,z,s);if(rng()<.4)rock(P_B,x+rand(-2,2),h+s*1.4,z+rand(-2,2),s*.6);obstacles.push({x,z,r:s*.9,top:h+s*2});placed++;}
   }
@@ -668,14 +694,14 @@ function arch(cx,cz,dx,dz,R=11,tube=2.4,show=true){
 {
   const palms=[];let tries=0;
   while(palms.length<110&&tries<6000){tries++;
-    const I=rng()<.55?main:pick(ISLANDS),a=rand(0,TAU),d=I.r*Math.sqrt(rng())*1.0,x=I.x+Math.cos(a)*d,z=I.z+Math.sin(a)*d,h=terrainH(x,z);
+    const I=rng()<.55?main:pick(HOME),a=rand(0,TAU),d=I.r*Math.sqrt(rng())*1.0,x=I.x+Math.cos(a)*d,z=I.z+Math.sin(a)*d,h=terrainH(x,z);
     const sl=Math.hypot(terrainH(x+2,z)-h,terrainH(x,z+2)-h)/2;
     const beachy=h>1.1&&h<3.4,grassy=h>=3.4&&h<16&&rng()<.25;
     if(!(beachy||grassy)||sl>.6)continue;
     if(!isFree(x,z,1.5)||palms.some(p=>Math.hypot(p[0]-x,p[1]-z)<6.5))continue;
     palms.push([x,z]);palm(P_B,x,h,z,rand(.85,1.2));
   }
-  for(let k=0,n=0;k<3000&&n<70;k++){const I=pick(ISLANDS),a=rand(0,TAU),d=I.r*Math.sqrt(rng())*.8,x=I.x+Math.cos(a)*d,z=I.z+Math.sin(a)*d,h=terrainH(x,z);
+  for(let k=0,n=0;k<3000&&n<70;k++){const I=pick(HOME),a=rand(0,TAU),d=I.r*Math.sqrt(rng())*.8,x=I.x+Math.cos(a)*d,z=I.z+Math.sin(a)*d,h=terrainH(x,z);
     if(h>3.5&&isFree(x,z,1.5)){bush(P_B,x,h,z);n++;}}
 }
 // Distant lagoon flower clumps on grass for colour
@@ -757,7 +783,7 @@ const gulls=[];
   for(let i=0;i<10;i++){
     const g=new THREE.Group();g.add(new THREE.Mesh(bg,dynMat));const L=new THREE.Mesh(wgeo,dynMat);const R=new THREE.Mesh(wgeo,dynMat);R.scale.x=-1;L.position.x=.15;R.position.x=-.15;g.add(L,R);
     g.scale.setScalar(1.3);scene.add(g);
-    const I=pick(ISLANDS.slice(0,3));gulls.push({g,L,R,cx:I.x+rand(-40,40),cz:I.z+rand(-40,40),r:rand(25,70),h:rand(24,48),w:rand(.15,.3)*(rng()<.5?-1:1),ph:rand(0,TAU)});
+    const I=pick(HOME.slice(0,3));gulls.push({g,L,R,cx:I.x+rand(-40,40),cz:I.z+rand(-40,40),r:rand(25,70),h:rand(24,48),w:rand(.15,.3)*(rng()<.5?-1:1),ph:rand(0,TAU)});
   }
 }
 
@@ -794,6 +820,22 @@ function walkFloor(x,z,y){
   const g=groundH(x,z),{u,w}=pierUW(x,z);if(Math.abs(w)>2.25||u<PIER.u0||u>PIER.end)return g;
   const d=Math.max(g,u<PIER.u1?lerp(PIER.base,PIER.top,(u-PIER.u0)/(PIER.u1-PIER.u0)):PIER.top);
   return y>=d-.8?d:d-g<2.2?null:g;
+}
+
+// Plants and rocks for the outer regions (after everything seeded above). Each region is its own mesh, so it's skipped when off screen
+for(const g of REGIONS){
+  const B=new Builder(),spots=[],spot=(I,k)=>{const a=rand(0,TAU),d=I.r*k,x=I.x+Math.cos(a)*d,z=I.z+Math.sin(a)*d;return [x,z,terrainH(x,z)];};
+  const put=(n,tries,I,f)=>{for(let k=0;k<tries&&n>0;k++)if(f(I))n--;};
+  for(const I of g.land){
+    put(Math.min(26,Math.round(2+I.r*I.r/260)),300,I,()=>{const [x,z,h]=spot(I,Math.sqrt(rng()));
+      if(h<1.3||h>16||h>3.4&&rng()>.3||Math.hypot(terrainH(x+2,z)-h,terrainH(x,z+2)-h)>1.2||spots.some(p=>Math.hypot(p[0]-x,p[1]-z)<6.5))return false;
+      spots.push([x,z]);palm(B,x,groundH(x,z),z,rand(.85,1.2));return true;});
+    put(Math.round(I.r*I.r/400),300,I,()=>{const [x,z,h]=spot(I,Math.sqrt(rng())*.8);if(h<3.5||h>32||spots.some(p=>Math.hypot(p[0]-x,p[1]-z)<3))return false;bush(B,x,groundH(x,z),z);return true;});
+    put(Math.round(1+I.r/22),200,I,()=>{const [x,z,h]=spot(I,rand(.7,1.1));if(h<-.2||h>1.6||spots.some(p=>Math.hypot(p[0]-x,p[1]-z)<3))return false;rock(B,x,h,z,rand(.6,1.5));return true;});
+  }
+  put(g.rocks,600,null,()=>{const [x,z,h]=spot(pick(g.land),rand(1,1.35));if(h>-1.5||h<-7)return false;
+    const s=rand(1.6,3.6);rock(B,x,h+s*.6,z,s);if(rng()<.4)rock(B,x+rand(-2,2),h+s*1.4,z+rand(-2,2),s*.6);obstacles.push({x,z,r:s*.9,top:h+s*2});return true;});
+  scene.add(B.mesh(propMat));
 }
 
 /* finalize static meshes */
@@ -1129,21 +1171,24 @@ function updateGateColors(){
 }
 
 /* ---------- minimap ---------- */
-const mapC=$('map'),mapX=mapC.getContext('2d'),MAP_R=480;
-const mapBg=document.createElement('canvas');mapBg.width=mapBg.height=150;
+// MAP_R units fit from the middle to the rim. Near home the map holds still; further out it scrolls to keep the player in view
+const mapC=$('map'),mapX=mapC.getContext('2d'),MAP_R=480,MAP_HOLD=240,MAP_S=75/MAP_R;
+const MAP_N=Math.ceil((WORLD_R-MAP_HOLD+MAP_R)*MAP_S)*2,mapBg=document.createElement('canvas');mapBg.width=mapBg.height=MAP_N;
 {
-  const x=mapBg.getContext('2d'),img=x.createImageData(150,150);
-  for(let j=0;j<150;j++)for(let i=0;i<150;i++){const wx=(i/150*2-1)*MAP_R,wz=(j/150*2-1)*MAP_R,h=terrainH(wx,wz),o=(j*150+i)*4;
+  const x=mapBg.getContext('2d'),img=x.createImageData(MAP_N,MAP_N);
+  for(let j=0;j<MAP_N;j++)for(let i=0;i<MAP_N;i++){const h=terrainH((i-MAP_N/2)/MAP_S,(j-MAP_N/2)/MAP_S),o=(j*MAP_N+i)*4;
     let c=h>3?[76,184,60]:h>0?[247,228,168]:h>-4?[60,220,214]:[18,100,190];img.data[o]=c[0];img.data[o+1]=c[1];img.data[o+2]=c[2];img.data[o+3]=255;}
   x.putImageData(img,0,0);
   x.strokeStyle='rgba(255,255,255,.7)';x.lineWidth=1.5;x.setLineDash([3,3]);x.beginPath();
-  gates.forEach((g,i)=>{const px=(g.x/MAP_R+1)*75,pz=(g.z/MAP_R+1)*75;i?x.lineTo(px,pz):x.moveTo(px,pz);});x.closePath();x.stroke();
+  gates.forEach((g,i)=>{const px=g.x*MAP_S+MAP_N/2,pz=g.z*MAP_S+MAP_N/2;i?x.lineTo(px,pz):x.moveTo(px,pz);});x.closePath();x.stroke();
 }
-const toMap=(x,z)=>[(x/MAP_R+1)*75,(z/MAP_R+1)*75];
+let mapCX=0,mapCZ=0;
+const toMap=(x,z)=>[(x-mapCX)*MAP_S+75,(z-mapCZ)*MAP_S+75];
 function drawMap(){
-  const x=mapX;x.save();x.clearRect(0,0,150,150);x.beginPath();x.arc(75,75,75,0,TAU);x.clip();x.drawImage(mapBg,0,0);
+  const pd=Math.hypot(P.x,P.z),pk=Math.max(0,1-MAP_HOLD/(pd||1));mapCX=P.x*pk;mapCZ=P.z*pk;
+  const x=mapX;x.save();x.clearRect(0,0,150,150);x.beginPath();x.arc(75,75,75,0,TAU);x.clip();x.drawImage(mapBg,75-MAP_N/2-mapCX*MAP_S,75-MAP_N/2-mapCZ*MAP_S);
   x.fillStyle='#ffe14a';for(const s of stars){if(s.got)continue;const [a,b]=toMap(s.x,s.z);x.fillRect(a-1.5,b-1.5,3,3);}
-  const g=race.active?gates[race.next]:gates[0];const [gx,gz]=toMap(g.x,g.z);
+  const g=race.active?gates[race.next]:gates[0];let [gx,gz]=toMap(g.x,g.z);const gd=Math.hypot(gx-75,gz-75);if(gd>66){gx=75+(gx-75)/gd*66;gz=75+(gz-75)/gd*66;} // off the map: sits on the rim, pointing home
   x.fillStyle=race.active?'#ffd23a':'#5cff6a';x.strokeStyle='#14235c';x.lineWidth=2;x.beginPath();x.arc(gx,gz,4.5+Math.sin(T*6),0,TAU);x.fill();x.stroke();
   const [px,pz]=toMap(P.x,P.z);x.translate(px,pz);x.rotate(-P.h+Math.PI);
   x.fillStyle='#ff4f6a';x.strokeStyle='#fff';x.lineWidth=1.5;x.beginPath();x.moveTo(0,-7);x.lineTo(5,5);x.lineTo(0,2.5);x.lineTo(-5,5);x.closePath();x.fill();x.stroke();
@@ -1315,6 +1360,7 @@ function updateWorld(dt){
   farSea.position.x=water.position.x;farSea.position.z=water.position.z;
   sky.position.copy(camera.position);
   clouds.rotation.y=T*.004;
+  for(const g of [clouds,mounts])g.position.set(camera.position.x*.5,0,camera.position.z*.5); // drift along, so they stay far off at the edge of the world
   // gates & arrow
   gates.forEach((g,i)=>{g.mesh.position.y=2.2+Math.sin(T*1.5+i)*.15;});
   const tg=race.active?gates[race.next]:gates[0];arrow.position.set(tg.x,RING_R+5.2+Math.sin(T*4)*.6,tg.z);arrow.rotation.y=T*2.5;
