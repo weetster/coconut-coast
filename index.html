@@ -606,10 +606,22 @@ function mangrove(B,x,y,z,sc=1,wet=false){
   const greens=[0x2f6e2e,0x3b7f35,0x27612c];
   for(let k=0;k<4;k++){const a=rand(0,TAU),d=k?rand(1,2.2):0;B.add(ico(rand(1.6,2.4),0),greens[k%3],mul(base,M([lean+Math.cos(a)*d,H+rand(-.3,.9),lean*.5+Math.sin(a)*d],[rand(0,3),rand(0,3),0],[1,rand(.55,.75),1])),{jitter:.14});}
 }
-function cypress(B,x,y,z,sc=1){
-  landObs.push({x,z,r:.7*sc});const base=M([x,y-.2,z],[0,rand(0,TAU),0],sc*rand(.85,1.2)),g=pick([0x2d5a3e,0x335f44,0x284f38]);
-  B.add(cyl(.22,.3,2.2,5),0x5a4632,base);
-  for(let k=0;k<3;k++)B.add(new THREE.ConeGeometry(1.9-k*.45,4.2-k*.6,6),g,mul(base,M([0,3.6+k*2.6,0],[0,k,0])),{jitter:.1});
+// tree fern: a thin shaggy trunk and a crown of arching fronds (they sway like the palms)
+function treeFern(B,x,y,z,sc=1){
+  landObs.push({x,z,r:.5*sc});const base=M([x,y-.2,z],[0,rand(0,TAU),0],sc*rand(.85,1.15)),H=rand(3.5,5.5);
+  for(let k=0;k<4;k++)B.add(cyl(.26,.3,H/4+.05,6),k%2?0x5a4230:0x6b4f36,mul(base,M([0,k*H/4,0],[rand(-.05,.05),0,rand(-.05,.05)])));
+  const greens=[0x5fbf3f,0x4aa83a,0x72cc4a],nf=9;
+  for(let k=0;k<nf;k++)B.add(FROND,greens[k%3],mul(base,M([0,H,0],[0,k/nf*TAU+rand(-.2,.2),rand(.2,.55)],[rand(.6,.8),rand(.5,.7),rand(.55,.75)])),{sway:x=>x/5.4,jitter:.12});
+}
+// flowering jungle tree: a leaning trunk, broad flat canopy dotted with blossoms, and vines hanging down
+function jungleTree(B,x,y,z,sc=1){
+  landObs.push({x,z,r:.8*sc});const base=M([x,y-.3,z],[0,rand(0,TAU),0],sc*rand(.85,1.15)),H=rand(7,9.5),lx=rand(.4,1.2);
+  seg(B,0x8a6a4a,[0,0,0],[lx,H,0],.5,.32,base);seg(B,0x8a6a4a,[lx*.7,H*.7,0],[lx+2.6,H+.6,1.2],.25,.15,base);seg(B,0x8a6a4a,[lx*.7,H*.75,0],[lx-2.2,H+.4,-1.4],.25,.15,base);
+  const greens=[0x3f9a3a,0x4fae3f,0x368a35],bloom=pick([0xff6fa8,0xff9a3a,0xffd23a,0xff5a7a]),tops=[];
+  for(let k=0;k<5;k++){const a=k/5*TAU+rand(-.3,.3),d=k?rand(1.8,3):0,p=[lx+Math.cos(a)*d,H+rand(.6,1.6),Math.sin(a)*d];tops.push(p);
+    B.add(ico(rand(2.2,3),0),greens[k%3],mul(base,M(p,[rand(0,3),rand(0,3),0],[1,rand(.45,.6),1])),{jitter:.12});}
+  for(let k=0;k<10;k++){const t=pick(tops),a=rand(0,TAU),d=rand(.8,2.4);B.add(ico(.32,0),k%3?bloom:0xffffff,mul(base,M([t[0]+Math.cos(a)*d,t[1]+rand(.4,1),t[2]+Math.sin(a)*d])),{jitter:.1});}
+  for(let k=0;k<4;k++){const t=pick(tops),a=rand(0,TAU),d=rand(1.5,2.8),vx=t[0]+Math.cos(a)*d,vz=t[2]+Math.sin(a)*d;seg(B,0x4a8a35,[vx,t[1]-.4,vz],[vx+rand(-.2,.2),t[1]-rand(3,5),vz+rand(-.2,.2)],.06,.05,base);}
 }
 const STONE=[0xb9b1a2,0xa9a294,0xc4bcab],MOSS=0x6f9a5a;
 // a broken stone column; fallen ones lie on their side in a couple of pieces
@@ -925,7 +937,7 @@ for(const g of REGIONS){
   const B=g.B=new Builder(),spots=[],spot=(I,k)=>{const a=rand(0,TAU),d=I.r*k,x=I.x+Math.cos(a)*d,z=I.z+Math.sin(a)*d;return [x,z,terrainH(x,z)];};
   g.G=new Builder();
   const put=(n,tries,I,f)=>{for(let k=0;k<tries&&n>0;k++)if(f(I))n--;};
-  const tree=g.name==='islets'?(x,y,z)=>mangrove(B,x,y,z,rand(.9,1.3)):g.name==='twins'?(x,y,z)=>rng()<.6?cypress(B,x,y,z):palm(B,x,y,z,rand(.85,1.1)):(x,y,z)=>palm(B,x,y,z,rand(.85,1.2));
+  const tree=g.name==='islets'?(x,y,z)=>mangrove(B,x,y,z,rand(.9,1.3)):g.name==='twins'?(x,y,z)=>{const r=rng();r<.35?treeFern(B,x,y,z):r<.65?jungleTree(B,x,y,z):palm(B,x,y,z,rand(.85,1.1));}:(x,y,z)=>palm(B,x,y,z,rand(.85,1.2));
   const maxH=g.name==='mountain'?9:16;
   for(const I of g.land){
     put(Math.min(26,Math.round(2+I.r*I.r/260)),300,I,()=>{const [x,z,h]=spot(I,Math.sqrt(rng()));
