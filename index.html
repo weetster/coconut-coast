@@ -1150,9 +1150,9 @@ shadow.renderOrder=2;scene.add(shadow);
    Time of day
    ===================================================================== */
 const TODS=[
-  {name:'Sunny Noon',top:0x2c86ff,hor:0xc4ecff,fog:0xc4ecff,sunCol:0xfff4d6,sunI:2.2,hemiS:0xd8f0ff,hemiG:0xf0d9a0,hemiI:1.75,deep:0x0b63c9,shallow:0x2ee6d6,sky:0xa6dcff,sunDir:[.35,.72,-.6],cloud:0xffffff,mount:0x8db6d6,night:0,near:160,far:900,mist:0xc7ccd8,swamp:0xbcd9a4,ash:0xd6c6b6},
-  {name:'Golden Hour',top:0x3a4fa0,hor:0xffb070,fog:0xf7b98a,sunCol:0xffa860,sunI:2.0,hemiS:0xffc9a0,hemiG:0x8a6a8a,hemiI:1.45,deep:0x2558a8,shallow:0x5ad0c4,sky:0xffc79a,sunDir:[.2,.14,-.97],cloud:0xffcfa8,mount:0x9a7aa8,night:.2,near:140,far:850,mist:0xc6a9b4,swamp:0xd4b887,ash:0xe09a78},
-  {name:'Starry Night',top:0x040a24,hor:0x1c3062,fog:0x16264f,sunCol:0xc8d8ff,sunI:.8,hemiS:0x6a88c8,hemiG:0x2a3458,hemiI:1.5,deep:0x0a2a5a,shallow:0x177a8a,sky:0x3a5490,sunDir:[-.3,.5,-.8],cloud:0x4a5a88,mount:0x1a2a55,night:1,near:110,far:700,mist:0x28314e,swamp:0x18343a,ash:0x3a2834},
+  {name:'Sunny Noon',top:0x2c86ff,hor:0xc4ecff,fog:0xc4ecff,sunCol:0xfff4d6,sunI:2.2,hemiS:0xd8f0ff,hemiG:0xf0d9a0,hemiI:1.75,deep:0x0b63c9,shallow:0x2ee6d6,sky:0xa6dcff,sunDir:[.35,.72,-.6],cloud:0xffffff,mount:0x8db6d6,night:0,near:160,far:900,mist:0xe3d8b8,swamp:0xbcd9a4,ash:0xd6c6b6},
+  {name:'Golden Hour',top:0x3a4fa0,hor:0xffb070,fog:0xf7b98a,sunCol:0xffa860,sunI:2.0,hemiS:0xffc9a0,hemiG:0x8a6a8a,hemiI:1.45,deep:0x2558a8,shallow:0x5ad0c4,sky:0xffc79a,sunDir:[.2,.14,-.97],cloud:0xffcfa8,mount:0x9a7aa8,night:.2,near:140,far:850,mist:0xe6b48c,swamp:0xd4b887,ash:0xe09a78},
+  {name:'Starry Night',top:0x040a24,hor:0x1c3062,fog:0x16264f,sunCol:0xc8d8ff,sunI:.8,hemiS:0x6a88c8,hemiG:0x2a3458,hemiI:1.5,deep:0x0a2a5a,shallow:0x177a8a,sky:0x3a5490,sunDir:[-.3,.5,-.8],cloud:0x4a5a88,mount:0x1a2a55,night:1,near:110,far:700,mist:0x2e3048,swamp:0x18343a,ash:0x3a2834},
 ];
 const cur={};const _starHot=new THREE.Color(1,.8,.3),fogC=new THREE.Color();
 const TOD_COLORS=new Set(['top','hor','fog','sunCol','hemiS','hemiG','deep','shallow','sky','cloud','mount','mist','swamp','ash']); // mist/swamp/ash: regional fog (REGIONS[].fog) // the preset fields that are hex colors; other numbers stay plain numbers
