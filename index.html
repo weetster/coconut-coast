@@ -144,6 +144,7 @@ canvas#game.pix{image-rendering:pixelated;image-rendering:crisp-edges}
     <b>W / ↑</b><span>Throttle</span>
     <b>A D / ← →</b><span>Steer (spin tricks in the air!)</span>
     <b>S / ↓</b><span>Brake &amp; reverse</span>
+    <b>BEACH</b><span>Ride onto any beach to explore on foot</span>
     <b>SPACE</b><span>Turbo — refill it with rings, stars &amp; tricks</span>
     <b>T · C · P · M</b><span>Time of day · Camera · Pixels · Music</span>
   </div>
@@ -352,8 +353,14 @@ for(let j=0;j<HM;j++)for(let i=0;i<HM;i++){
 const hmTex=new THREE.DataTexture(hmData,HM,HM,THREE.RGBAFormat);
 hmTex.magFilter=THREE.LinearFilter;hmTex.minFilter=THREE.LinearFilter;hmTex.needsUpdate=true;
 
+const TSEG=250,TCELL=HM_SIZE/TSEG;
+// height of the drawn ground: terrainH is smoother than the mesh, so feet on terrainH would float or sink
+function groundH(x,z){
+  const u=(x+HM_SIZE/2)/TCELL,v=(z+HM_SIZE/2)/TCELL,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,H=(i,j)=>terrainH(i*TCELL-HM_SIZE/2,j*TCELL-HM_SIZE/2);
+  const h10=H(i+1,j),h01=H(i,j+1);if(a+b<1){const h=H(i,j);return h+(h10-h)*a+(h01-h)*b;}
+  const h=H(i+1,j+1);return h+(h01-h)*(1-a)+(h10-h)*(1-b);
+}
 {
-  const TSEG=250;
   const g=new THREE.PlaneGeometry(HM_SIZE,HM_SIZE,TSEG,TSEG);g.rotateX(-Math.PI/2);
   const pos=g.attributes.position,col=new Float32Array(pos.count*3),c=new THREE.Color();
   const grassA=new THREE.Color(0x63c63d),grassB=new THREE.Color(0x3e9e34),rock=new THREE.Color(0xa39580),sand=new THREE.Color(0xf7e4a8),wet=new THREE.Color(0xe0c587);
@@ -461,6 +468,7 @@ function splash(x,z,n,power=1,t=0){
    Static props
    ===================================================================== */
 const obstacles=[];  // {x,z,r,top}
+const landObs=[];    // {x,z,r} things only a walker can bump into
 const reserved=[];   // {x,z,r} keep palms away
 const isFree=(x,z,r)=>reserved.every(o=>Math.hypot(o.x-x,o.z-z)>o.r+r);
 const P_B=new Builder(),G_B=new Builder();
@@ -478,6 +486,7 @@ const FROND=(()=>{const L=5.4,S=6,P=s=>[L*s,1.0*s-2.5*s*s,0],W=s=>0.95*Math.sin(
     v.push(...C0,...L0,...L1,...C0,...L1,...C1,...C0,...R1,...R0,...C0,...C1,...R1);}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));return g;})();
 function palm(B,x,y,z,sc=1){
+  landObs.push({x,z,r:.45*sc});
   const base=M([x,y-0.3,z],[0,rand(0,TAU),0],sc);
   const H=rand(7.5,11),lean=rand(.12,.4),segs=6,p=t=>[0,H*t,lean*H*t*t];
   for(let i=0;i<segs;i++){const a=p(i/segs),b=p((i+1)/segs),dy=b[1]-a[1],dz=b[2]-a[2],len=Math.hypot(dy,dz)+.12;
@@ -488,6 +497,7 @@ function palm(B,x,y,z,sc=1){
 }
 /* ---- other props ---- */
 function umbrella(B,x,y,z){
+  landObs.push({x,z,r:.15});
   const colA=pick([0xff4f6a,0x2fb3ff,0xffd23a,0x9a5cff,0x3fdc7a]),base=M([x,y,z],[rand(-.15,.15),rand(0,TAU),rand(-.15,.15)]);
   B.add(cyl(.07,.07,3.3,5),0xffffff,base);
   const cone=new THREE.ConeGeometry(2.4,1.0,10,1,true);cone.translate(0,3.3,0);
@@ -496,6 +506,7 @@ function umbrella(B,x,y,z){
   B.add(box(1.2,.06,2.3),(cx,cy,cz)=>Math.floor((cz+1.15)/0.38)%2?tc:0xffffff,tb,{jitter:.02});
 }
 function hut(B,GB,x,y,z,rot){
+  landObs.push({x,z,r:2.9});
   const base=M([x,y,z],[0,rot,0]);
   for(const [sx,sz] of [[-1.8,-1.8],[1.8,-1.8],[-1.8,1.8],[1.8,1.8]]) B.add(cyl(.18,.2,3.2,5),0x7a4f2a,mul(base,M([sx,-1.5,sz])));
   B.add(box(4.6,.3,4.6),0x9c6b3c,mul(base,M([0,1.7,0])));
@@ -506,9 +517,10 @@ function hut(B,GB,x,y,z,rot){
   GB.add(box(.8,.7,.1),0xffd98a,mul(base,M([-1.82,3.2,0],[0,Math.PI/2,0])));
   GB.add(ico(.22,1),0xffe07a,mul(base,M([0,3.85,2.0])));
 }
-function bush(B,x,y,z){const g=pick([0x3aa83a,0x2f9440,0x56c24a]);for(let i=0;i<3;i++)B.add(ico(rand(.8,1.5)),g,M([x+rand(-1,1),y+.4,z+rand(-1,1)],[0,rand(0,3),0],[1,rand(.7,1),1]),{jitter:.15});}
-function rock(B,x,y,z,s){B.add(new THREE.DodecahedronGeometry(s,0),pick([0x9a8f84,0x8a8378,0xa89d8e]),M([x,y,z],[rand(0,3),rand(0,3),rand(0,3)],[1,rand(.6,1),rand(.8,1.2)]),{jitter:.2});}
+function bush(B,x,y,z){landObs.push({x,z,r:1.1});const g=pick([0x3aa83a,0x2f9440,0x56c24a]);for(let i=0;i<3;i++)B.add(ico(rand(.8,1.5)),g,M([x+rand(-1,1),y+.4,z+rand(-1,1)],[0,rand(0,3),0],[1,rand(.7,1),1]),{jitter:.15});}
+function rock(B,x,y,z,s){landObs.push({x,z,r:s*.9});B.add(new THREE.DodecahedronGeometry(s,0),pick([0x9a8f84,0x8a8378,0xa89d8e]),M([x,y,z],[rand(0,3),rand(0,3),rand(0,3)],[1,rand(.6,1),rand(.8,1.2)]),{jitter:.2});}
 function sandcastle(B,x,y,z){
+  landObs.push({x,z,r:1.6});
   const S=0xe9cf8e,base=M([x,y,z],[0,rand(0,TAU),0]);
   B.add(box(2.4,.6,2.4),S,mul(base,M([0,.3,0])));
   for(const [a,b] of [[-1,-1],[1,-1],[-1,1],[1,1]]){B.add(cyl(.38,.42,1.2,6),S,mul(base,M([a*1.05,.4,b*1.05])));
@@ -769,6 +781,21 @@ let duckUnlocked=SAVED.secrets.includes('duck');
 function showDuck(instant){if(duck.on)return;duck.on=true;duck.g.visible=true;duck.rise=instant?1:0;obstacles.push({x:duck.x,z:duck.z,r:6.5,top:20});}
 const fireworks=[];
 
+// Plank ramp from the sand up to the pier deck (built last so it doesn't shift the seeded layout)
+const PIER={...window.__pier,top:3,end:29.5,u0:-11,u1:-6.4,base:0};
+{
+  const {s,rot,top,u0,u1}=PIER,L=u1-u0,at=u=>[s.x+s.nx*u,s.z+s.nz*u],[ax,az]=at(u0),[mx,mz]=at((u0+u1)/2);
+  const y0=PIER.base=groundH(ax,az),n=6,base=mul(M([mx,(y0+top)/2-.1,mz],[0,rot,0]),M([0,0,0],[-Math.atan2(top-y0,L),0,0]));
+  for(let i=0;i<n;i++)P_B.add(box(4.4,.2,L/n*.9),i%2?0xb07a45:0x9c6a3a,mul(base,M([0,0,((i+.5)/n-.5)*Math.hypot(L,top-y0)])),{jitter:.15});
+}
+const pierUW=(x,z)=>{const dx=x-PIER.s.x,dz=z-PIER.s.z,{nx,nz}=PIER.s;return {u:dx*nx+dz*nz,w:dx*nz-dz*nx};}; // u: out along the pier, w: across it
+// what a walker at height y stands on: the ground, the pier, or null where the pier is too low to walk under
+function walkFloor(x,z,y){
+  const g=groundH(x,z),{u,w}=pierUW(x,z);if(Math.abs(w)>2.25||u<PIER.u0||u>PIER.end)return g;
+  const d=Math.max(g,u<PIER.u1?lerp(PIER.base,PIER.top,(u-PIER.u0)/(PIER.u1-PIER.u0)):PIER.top);
+  return y>=d-.8?d:d-g<2.2?null:g;
+}
+
 /* finalize static meshes */
 const props=P_B.mesh(propMat);scene.add(props);
 const glows=G_B.mesh(glowMat);scene.add(glows);
@@ -808,6 +835,21 @@ const riderArms=new THREE.Group();
   rider.add(B.mesh(dynMat));
   const A=new Builder();for(const s of [-1,1])A.add(box(.15,.15,.7),SKIN,M([s*.4,0,.3],[.35,s*-.12,0]));
   riderArms.add(A.mesh(dynMat));riderArms.position.set(0,.85,.18);rider.add(riderArms);
+}
+// the same rider on foot: origin at the feet, limbs pivot at hip and shoulder
+const walker=new THREE.Group();walker.visible=false;scene.add(walker);
+const walkBody=new THREE.Group(),limbs=[];walker.add(walkBody);
+{
+  const SKIN=0xf1c49b,SHIRT=0xff4f6a,SHORTS=0x2b6fd6,B=new Builder();
+  B.add(box(.6,.68,.36),SHIRT,M([0,1.16,0]));B.add(box(.62,.1,.38),0xffd23a,M([0,1.1,0]));B.add(box(.56,.2,.34),SHORTS,M([0,.78,0]));
+  B.add(ico(.27,1),SKIN,M([0,1.72,.03]));const cap=new THREE.SphereGeometry(.3,8,4,0,TAU,0,Math.PI/2);B.add(cap,0x2fd6c0,M([0,1.77,.01]));
+  B.add(box(.36,.05,.3),0x2fd6c0,M([0,1.8,.31]));B.add(box(.42,.09,.06),0x111122,M([0,1.74,.28]));
+  walkBody.add(B.mesh(dynMat));
+  const limb=(x,y,k,parts)=>{const b=new Builder();for(const [g,c,p] of parts)b.add(g,c,M(p));const m=b.mesh(dynMat);m.position.set(x,y,0);walkBody.add(m);limbs.push({m,k});}; // k: swing direction and size
+  for(const s of [-1,1]){
+    limb(s*.16,.76,s,[[box(.25,.36,.28),SHORTS,[0,-.16,0]],[box(.19,.4,.2),SKIN,[0,-.48,0]],[box(.23,.12,.36),0xffffff,[0,-.7,.06]]]);
+    limb(s*.39,1.44,-s*.8,[[box(.18,.24,.2),SHIRT,[0,-.08,0]],[box(.14,.5,.14),SKIN,[0,-.4,0]]]);
+  }
 }
 const shadow=new THREE.Mesh(new THREE.CircleGeometry(1.4,10).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x0a2a4a,transparent:true,opacity:.35,depthWrite:false}));
 shadow.renderOrder=2;scene.add(shadow);
@@ -975,6 +1017,7 @@ const sfx={
     g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(.3,t0+.02);g.gain.exponentialRampToValueAtTime(.0001,t0+.24);f.connect(g);g.connect(sfxBus);
     for(const fr of [233,247]){const o=AC.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(fr*1.08,t0);o.frequency.exponentialRampToValueAtTime(fr*.9,t0+.22);o.connect(f);o.start(t0);o.stop(t0+.26);}}},
   firework(){if(!AC)return;const t=AC.currentTime;noiseHit(t,.35,.3,'lowpass',900,sfxBus);for(let i=0;i<8;i++)noiseHit(t+.15+Math.random()*.5,.04,.08,'highpass',5000,sfxBus);},
+  step(){if(!AC)return;noiseHit(AC.currentTime,.07,.07,'lowpass',900,sfxBus);},
   blip(){if(!AC)return;tone(880,AC.currentTime,.08,'square',.05,sfxBus);},
   dolphin(){if(!AC)return;const t=AC.currentTime;for(let i=0;i<5;i++){const o=AC.createOscillator();o.type='sine';const g=AC.createGain();o.frequency.setValueAtTime(2400+i*200,t+i*.06);o.frequency.exponentialRampToValueAtTime(3600,t+i*.06+.05);g.gain.setValueAtTime(.025,t+i*.06);g.gain.exponentialRampToValueAtTime(.0001,t+i*.06+.06);o.connect(g);g.connect(sfxBus);o.start(t+i*.06);o.stop(t+i*.06+.08);}}
 };
@@ -1014,7 +1057,7 @@ function readInput(dt){
     const rt=p.buttons[7]?.value||0,lt=p.buttons[6]?.value||0;if(p.buttons[0]?.pressed||rt>.1)thr=Math.max(thr,p.buttons[0]?.pressed?1:rt);
     if(p.buttons[1]?.pressed||lt>.1)brake=1;if(p.buttons[2]?.pressed||p.buttons[5]?.pressed)boost=true;
     if(state==='title'&&(p.buttons[0]?.pressed||p.buttons[9]?.pressed)){initAudio();startGame();}}
-  if(touch.on&&state==='play'){steer+=(touch.R?1:0)-(touch.L?1:0);steer=clamp(steer,-1,1);if(!touch.brake)thr=Math.max(thr,1);else brake=1;if(touch.boost)boost=true;}
+  if(touch.on&&state==='play'){steer+=(touch.R?1:0)-(touch.L?1:0);steer=clamp(steer,-1,1);if(!touch.brake)thr=Math.max(thr,1);else if(!P.foot)brake=1;if(touch.boost)boost=true;}
   input.thr=thr;input.brake=brake;input.steer=steer;input.boost=boost;
   input.steerS+=(steer-input.steerS)*Math.min(1,dt*9);
 }
@@ -1023,14 +1066,14 @@ function readInput(dt){
    Game state
    ===================================================================== */
 const G=21;
-const P={x:0,z:0,y:0,vy:0,vx:0,vz:0,h:0,speed:0,air:false,airT:0,spin:0,spinHold:0,onRamp:false,boost:.5,lastSurf:0,pitch:0,roll:0,boosting:false,bumpCD:0};
+const P={x:0,z:0,y:0,vy:0,vx:0,vz:0,h:0,speed:0,air:false,airT:0,spin:0,spinHold:0,onRamp:false,boost:.5,lastSurf:0,pitch:0,roll:0,boosting:false,bumpCD:0,foot:false,rideT:0,step:0};
 let state='loading',T=0,score=SAVED.score,starCount=stars.filter(s=>s.got).length,shake=0,camYaw=0,goals=SAVED.goals;
 const race={active:false,next:0,lap:0,time:0,laps:3,best:SAVED.best,offT:0};
 const CAMS=[{name:'Chase cam',d:11,h:4.2,look:1.7},{name:'Close cam',d:7,h:2.6,look:1.5},{name:'Sky cam',d:20,h:9,look:2.2}];let camIdx=SAVED.cam%CAMS.length;
 const RES=[{name:'Chunky pixels (360p)',h:360,pix:true},{name:'Extra crunchy (240p)',h:240,pix:true},{name:'Smooth (full res)',h:0,pix:false}];let resIdx=SAVED.res%RES.length;
 
 function resetPlayer(msg){
-  const g=gates[0];P.x=g.x-g.dx*34;P.z=g.z-g.dz*34;P.h=Math.atan2(g.dx,g.dz);P.speed=0;P.vx=P.vz=0;P.air=false;P.spin=0;P.y=waveH(P.x,P.z,T);P.vy=0;P.lastSurf=P.y;
+  const g=gates[0];P.x=g.x-g.dx*34;P.z=g.z-g.dz*34;P.h=Math.atan2(g.dx,g.dz);P.speed=0;P.vx=P.vz=0;P.air=P.foot=false;P.spin=0;P.y=waveH(P.x,P.z,T);P.vy=0;P.lastSurf=P.y;
   camYaw=P.h;camera.position.set(P.x-Math.sin(P.h)*11,5,P.z-Math.cos(P.h)*11);
   race.active=false;race.next=0;race.offT=0;updateGateColors();
   if(msg)flash('BACK TO THE START','',1.2);
@@ -1114,6 +1157,7 @@ function drawMap(){
 // air steering: taps turn gently to line up the landing, holding one direction eases into a full spin
 const AIR_TURN=2.6,AIR_SPIN=7.9,ALIGN_MAX=1.75; // rad/s, rad/s, rad (~100°: less than this is lining up, not a missed spin)
 function physics(dt){
+  if(P.foot){walk(dt);return;}
   const fx=Math.sin(P.h),fz=Math.cos(P.h);
   const here=terrainH(P.x,P.z);
   const wantBoost=input.boost&&P.boost>.01&&!P.air&&P.speed>2;
@@ -1137,12 +1181,13 @@ function physics(dt){
     P.spin-=input.steerS*lerp(AIR_TURN,AIR_SPIN,smooth(.1,.3,Math.abs(P.spinHold)))*dt;P.airT+=dt;P.vx*=1-.05*dt;P.vz*=1-.05*dt;
   }
   const ox=P.x,oz=P.z;P.x+=P.vx*dt;P.z+=P.vz*dt;
-  P.bumpCD-=dt;
-  // land collision
+  P.bumpCD-=dt;P.rideT-=dt;
+  // land: riding in hops off the ski, drifting along or just back on the water only nudges away
   const th=terrainH(P.x,P.z);
   if(th>-0.5&&th>P.y-0.7){
     const e=1.5,gx=terrainH(P.x+e,P.z)-terrainH(P.x-e,P.z),gz=terrainH(P.x,P.z+e)-terrainH(P.x,P.z-e);const l=Math.hypot(gx,gz)||1,nx=-gx/l,nz=-gz/l;
-    P.x=ox+nx*.25;P.z=oz+nz*.25;const vn=P.vx*nx+P.vz*nz;if(vn<0){P.vx-=1.5*vn*nx;P.vz-=1.5*vn*nz;}
+    const vn=P.vx*nx+P.vz*nz;if(vn<0&&P.rideT<=0){goAshore();return;}
+    P.x=ox+nx*.25;P.z=oz+nz*.25;if(vn<0){P.vx-=1.5*vn*nx;P.vz-=1.5*vn*nz;}
     if(Math.abs(P.speed)>8&&P.bumpCD<=0){sfx.bump();P.bumpCD=.5;shake=.25;splash(P.x,P.z,10,.6,T);}
     P.speed*=.55;
   }
@@ -1175,6 +1220,36 @@ function physics(dt){
     if(P.y<=ground){P.y=ground;land();}
   }
   P.lastSurf=surf;
+}
+/* ---------- on foot ---------- */
+const WALK=8,RUN=14,STROLL_BACK=4,WALK_TURN=2.8;
+let ashoreTip=false;
+function goAshore(){
+  P.foot=true;P.h+=P.spin;P.spin=0;P.air=P.onRamp=P.boosting=false;P.vy=Math.min(0,P.vy);P.step=0;
+  const v=Math.hypot(P.vx,P.vz),k=Math.min(1,12/(v||1));if(v>4){splash(P.x,P.z,12,.6,T);sfx.splash(.4);}
+  P.vx*=k;P.vz*=k;P.speed=clamp(P.speed,-STROLL_BACK,WALK); // stumble up the sand a little
+  if(!ashoreTip&&!race.active){ashoreTip=true;flash('LAND AHOY!','Walk into the water anywhere to ride again',2.4);}
+}
+function goRide(){
+  const v=Math.hypot(P.vx,P.vz);if(v>.5)P.h+=angDiff(P.h,Math.atan2(P.vx,P.vz)); // face the way we were going, even if walking backwards
+  P.foot=false;P.rideT=.8;P.speed=7;P.vx=Math.sin(P.h)*7;P.vz=Math.cos(P.h)*7;P.y=P.lastSurf=waveH(P.x,P.z,T);P.vy=0;P.pitch=P.roll=0;
+  splash(P.x,P.z,20,.8,T);sfx.splash(.6);
+}
+function walk(dt){
+  const want=input.thr*(input.boost?RUN:WALK)-(input.brake?STROLL_BACK:0),ox=P.x,oz=P.z;
+  P.h-=input.steerS*WALK_TURN*dt;P.speed+=(want-P.speed)*(1-Math.exp(-10*dt));
+  const k=1-Math.exp(-(P.air?1.5:9)*dt);P.vx+=(Math.sin(P.h)*P.speed-P.vx)*k;P.vz+=(Math.cos(P.h)*P.speed-P.vz)*k;
+  P.x+=P.vx*dt;P.z+=P.vz*dt;
+  for(const list of [landObs,obstacles])for(const o of list){const dx=P.x-o.x,dz=P.z-o.z,d=Math.hypot(dx,dz),rr=o.r+.45;if(d<rr&&!(P.y>=o.top)){P.x=o.x+dx/(d||1)*rr;P.z=o.z+dz/(d||1)*rr;}}
+  // pier: railings on top, and no squeezing under the low end
+  const {s}=PIER,{u,w}=pierUW(P.x,P.z);
+  if(P.y>PIER.top-.8&&u>0&&u<PIER.end&&Math.abs(w)<2.6){const e=clamp(w,-1.7,1.7)-w;P.x+=s.nz*e;P.z-=s.nx*e;}
+  let fl=walkFloor(P.x,P.z,P.y);
+  if(fl===null){const a=(P.x-ox)*s.nx+(P.z-oz)*s.nz;P.x=ox+s.nx*a;P.z=oz+s.nz*a;fl=walkFloor(P.x,P.z,P.y);if(fl===null){P.x=ox;P.z=oz;fl=walkFloor(ox,oz,P.y)??groundH(ox,oz);}}
+  // step up and down slopes, fall off edges
+  if(P.y>fl+.6||P.air){P.air=true;P.vy-=G*dt;P.y+=P.vy*dt;}
+  if(P.y<=fl||!P.air){P.y=fl;P.vy=0;P.air=false;}
+  if(terrainH(P.x,P.z)<-.6&&P.y<=Math.max(-.55,waveH(P.x,P.z,T)))goRide();
 }
 function land(){
   const impact=-P.vy;P.air=false;P.vy=0;
@@ -1216,11 +1291,11 @@ function passGate(i){
   updateGateColors();
 }
 
-// wandering off the racing line for a few seconds ends the race, no hard feelings
+// wandering off the racing line (or going ashore) for a few seconds ends the race, no hard feelings
 const OFF_DIST=70,BACK_DIST=60,OFF_TIME=4,OFF_MSG='BACK TO THE COURSE!'; // BACK_DIST<OFF_DIST so the warning doesn't flicker at the edge
 function checkCourse(dt){
   if(!race.active)return;
-  const d=distToCourse(P.x,P.z),was=race.offT,mine=msgTimer>0&&$('msgT').textContent===OFF_MSG;
+  const d=P.foot?1e9:distToCourse(P.x,P.z),was=race.offT,mine=msgTimer>0&&$('msgT').textContent===OFF_MSG;
   if(d<(was>0?BACK_DIST:OFF_DIST)){race.offT=0;if(was>0&&mine)msgTimer=.01;return;}
   race.offT+=dt;
   if(race.offT>=OFF_TIME){race.active=false;race.next=0;race.offT=0;updateGateColors();flash('RACE CANCELLED','Back to exploring!',2);return;}
@@ -1329,7 +1404,18 @@ function updateDuck(dt){
 }
 
 /* ---------- player visuals ---------- */
+function updateWalker(dt){
+  const v=Math.hypot(P.vx,P.vz),on=!P.air,amp=on?Math.min(1,v/WALK)*.75:.5,dir=P.speed<0?-1:1,was=Math.floor(P.step/Math.PI);
+  if(on)P.step+=v*dt*(v>WALK?1.15:1.35);
+  if(v>1&&on&&Math.floor(P.step/Math.PI)!==was){sfx.step();
+    if(P.y<2.6)for(let i=0;i<3;i++)spawn(P.x,P.y+.1,P.z,rand(-1,1)-P.vx*.1,rand(.8,1.8),rand(-1,1)-P.vz*.1,rand(.25,.45),.2,.08,P.y<0?0xffffff:0xe9d49a,9);}
+  const sw=Math.sin(P.step);for(const l of limbs)l.m.rotation.x=sw*l.k*amp*dir;
+  walkBody.position.y=Math.abs(Math.cos(P.step))*.07*amp+Math.sin(T*2)*.01;walkBody.rotation.x=clamp(P.speed/RUN,0,1)*.16;
+  walker.position.set(P.x,P.y,P.z);walker.rotation.y=P.h;
+  const f=walkFloor(P.x,P.z,P.y)??P.y;shadow.visible=true;shadow.position.set(P.x,Math.max(f,waveH(P.x,P.z,T))+.07,P.z);shadow.scale.setScalar(.42);
+}
 function updateSki(dt){
+  ski.visible=!P.foot;walker.visible=P.foot;if(P.foot){updateWalker(dt);return;}
   const fx=Math.sin(P.h),fz=Math.cos(P.h);
   let pitchT,rollT;
   if(!P.air&&!P.onRamp){const hf=waveH(P.x+fx*1.5,P.z+fz*1.5,T),hb=waveH(P.x-fx*1.5,P.z-fz*1.5,T);pitchT=-Math.atan2(hf-hb,3)-Math.min(.12,Math.max(0,P.speed)/250);
@@ -1354,6 +1440,7 @@ function updateSki(dt){
 }
 
 /* ---------- camera ---------- */
+let camFoot=0; // eases 0 (riding) to 1 (on foot): lower, closer, and following the hills
 function updateCamera(dt){
   if(state!=='play'){
     const a=T*.12;const tx=P.x+Math.cos(a)*17,tz=P.z+Math.sin(a)*17;
@@ -1362,12 +1449,14 @@ function updateCamera(dt){
   const C=CAMS[camIdx];
   camYaw+=angDiff(camYaw,P.h)*(1-Math.exp(-4.5*dt));
   const cx=Math.sin(camYaw),cz=Math.cos(camYaw);
-  const ty=Math.max(0,P.y*.65)+C.h;
-  _v.set(P.x-cx*C.d,ty,P.z-cz*C.d);
+  camFoot+=((P.foot?1:0)-camFoot)*(1-Math.exp(-3*dt));
+  const ty=Math.max(0,P.y*lerp(.65,1,camFoot))+C.h*lerp(1,.8,camFoot),cd=C.d*lerp(1,.62,camFoot);
+  _v.set(P.x-cx*cd,ty,P.z-cz*cd);
+  if(P.foot&&P.y<PIER.top-.8&&[P,_v].some(p=>{const {u,w}=pierUW(p.x,p.z);return Math.abs(w)<3&&u>PIER.u0&&u<PIER.end+1;}))_v.y=Math.min(_v.y,2.3); // stay under the deck with the walker
   camera.position.lerp(_v,1-Math.exp(-9*dt));
-  const wy=waveH(camera.position.x,camera.position.z,T)+1.2;if(camera.position.y<wy)camera.position.y=wy;
+  const wy=Math.max(waveH(camera.position.x,camera.position.z,T),terrainH(camera.position.x,camera.position.z)+.4)+1.2;if(camera.position.y<wy)camera.position.y=wy;
   if(shake>0){shake=Math.max(0,shake-dt*1.6);camera.position.x+=rand(-1,1)*shake;camera.position.y+=rand(-1,1)*shake;}
-  camera.lookAt(P.x+cx*6,P.y*.8+C.look,P.z+cz*6);
+  const la=lerp(6,2,camFoot);camera.lookAt(P.x+cx*la,P.y*lerp(.8,1,camFoot)+C.look,P.z+cz*la);
   const fov=62+Math.max(0,Math.hypot(P.vx,P.vz)-10)*.22+(P.boosting?6:0);camera.fov+=(fov-camera.fov)*(1-Math.exp(-4*dt));camera.updateProjectionMatrix();
 }
 
@@ -1376,6 +1465,7 @@ function updateAudio(){
   if(!AC||!engine)return;const t=AC.currentTime,sp=Math.abs(P.speed);
   requestSong(race.active?'race':'cozy',race.active?0:1.4); // finishing waits for the fanfare
   const play=state==='play';
+  if(P.foot){engine.g.gain.setTargetAtTime(0,t,.1);engine.ng.gain.setTargetAtTime(0,t,.1);return;}
   const f=play?(42+sp*2.3+(P.air?35:0)+(P.boosting?18:0)):34;
   engine.o1.frequency.setTargetAtTime(f,t,.06);engine.o2.frequency.setTargetAtTime(f*.5+1.5,t,.06);
   engine.f.frequency.setTargetAtTime(280+sp*45+(P.boosting?700:0)+input.thr*300,t,.08);
@@ -1386,10 +1476,11 @@ function updateAudio(){
 /* ---------- HUD per frame ---------- */
 function updateHUD(dt){
   if(race.active)race.time+=dt;
-  setText('lapEl',race.active?`LAP ${Math.min(race.lap,race.laps)}/${race.laps}`:'FREE RIDE');
+  setText('lapEl',race.active?`LAP ${Math.min(race.lap,race.laps)}/${race.laps}`:P.foot?'ON FOOT':'FREE RIDE');
   setText('timeEl',race.active?fmt(race.time):'');
   setText('bestEl',race.best?'BEST '+fmt(race.best):'');
-  setText('hintEl',race.active?'':'Ride through the green ring to race!');
+  setText('hintEl',race.active?'':P.foot?'Walk into the water to ride!':'Ride through the green ring to race!');
+  setText('turboLbl',P.foot?'RUN · SPACE':'TURBO · SPACE');setText('tBoost',P.foot?'RUN':'TURBO');setText('tBrake',P.foot?'STOP':'BRAKE');
   setText('starEl',String(starCount));setText('goalEl',goals===1?'1 GOAL':goals+' GOALS');setText('scoreEl',score+' PTS');
   setText('speedEl',String(Math.round(Math.hypot(P.vx,P.vz)*3.6)));
   $('boostFill').style.width=(P.boost*100).toFixed(1)+'%';$('turbo').classList.toggle('full',P.boost>.99);
