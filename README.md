@@ -46,6 +46,16 @@ python3 -m http.server 8000
 
 Opening the file directly (`file://`) usually works too, but a local server avoids browser quirks.
 
+## Testing
+
+A smoke test loads the game in headless Chrome, checks the world and drives a full race. It needs Node and Chrome or Chromium:
+
+```sh
+cd test
+npm install
+npm test
+```
+
 ## Tech
 
 - [Three.js](https://threejs.org/) r160 via an import map (no bundler)
