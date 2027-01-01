@@ -993,7 +993,7 @@ function readInput(dt){
 const G=21;
 const P={x:0,z:0,y:0,vy:0,vx:0,vz:0,h:0,speed:0,air:false,airT:0,spin:0,spinHold:0,onRamp:false,boost:.5,lastSurf:0,pitch:0,roll:0,boosting:false,bumpCD:0};
 let state='loading',T=0,score=0,starCount=0,shake=0,camYaw=0,goals=0;
-const race={active:false,next:0,lap:0,time:0,laps:3,best:null};
+const race={active:false,next:0,lap:0,time:0,laps:3,best:null,offT:0};
 try{const b=parseFloat(localStorage.getItem('coconutcoast.best'));if(b>0)race.best=b;}catch(e){}
 const CAMS=[{name:'Chase cam',d:11,h:4.2,look:1.7},{name:'Close cam',d:7,h:2.6,look:1.5},{name:'Sky cam',d:20,h:9,look:2.2}];let camIdx=0;
 const RES=[{name:'Chunky pixels (360p)',h:360,pix:true},{name:'Extra crunchy (240p)',h:240,pix:true},{name:'Smooth (full res)',h:0,pix:false}];let resIdx=0;
@@ -1001,7 +1001,7 @@ const RES=[{name:'Chunky pixels (360p)',h:360,pix:true},{name:'Extra crunchy (24
 function resetPlayer(msg){
   const g=gates[0];P.x=g.x-g.dx*34;P.z=g.z-g.dz*34;P.h=Math.atan2(g.dx,g.dz);P.speed=0;P.vx=P.vz=0;P.air=false;P.spin=0;P.y=waveH(P.x,P.z,T);P.vy=0;P.lastSurf=P.y;
   camYaw=P.h;camera.position.set(P.x-Math.sin(P.h)*11,5,P.z-Math.cos(P.h)*11);
-  race.active=false;race.next=0;updateGateColors();
+  race.active=false;race.next=0;race.offT=0;updateGateColors();
   if(msg)flash('BACK TO THE START','',1.2);
 }
 function startGame(){
@@ -1143,7 +1143,7 @@ function checkGates(){
 function passGate(i){
   P.boost=Math.min(1,P.boost+.22);sfx.ring();
   for(let k=0;k<20;k++){const a=rand(0,TAU);const g=gates[i];spawn(g.x+Math.cos(a)*RING_R*g.dz,2.2+Math.sin(a)*RING_R,g.z-Math.cos(a)*RING_R*g.dx,rand(-3,3),rand(0,4),rand(-3,3),rand(.6,1),.5,.1,0xffe14a,6);}
-  if(!race.active){race.active=true;race.lap=1;race.next=1;race.time=0;flash('GO!','Lap 1 of 3',1.2);}
+  if(!race.active){race.active=true;race.lap=1;race.next=1;race.time=0;race.offT=0;flash('GO!','Lap 1 of 3',1.2);}
   else{
     if(i===0){race.lap++;
       if(race.lap>race.laps){race.active=false;const t=race.time;let sub='Time  '+fmt(t);
@@ -1154,6 +1154,21 @@ function passGate(i){
     race.next=(race.next+1)%NG;
   }
   updateGateColors();
+}
+
+// wandering off the racing line for a few seconds ends the race, no hard feelings
+const OFF_DIST=70,BACK_DIST=60,OFF_TIME=4,OFF_MSG='BACK TO THE COURSE!'; // BACK_DIST<OFF_DIST so the warning doesn't flicker at the edge
+function checkCourse(dt){
+  if(!race.active)return;
+  const d=distToCourse(P.x,P.z),was=race.offT,mine=msgTimer>0&&$('msgT').textContent===OFF_MSG;
+  if(d<(was>0?BACK_DIST:OFF_DIST)){race.offT=0;if(was>0&&mine)msgTimer=.01;return;}
+  race.offT+=dt;
+  if(race.offT>=OFF_TIME){race.active=false;race.next=0;race.offT=0;updateGateColors();flash('RACE CANCELLED','Back to exploring!',2);return;}
+  const n=Math.ceil(OFF_TIME-race.offT);
+  if(was>0&&n===Math.ceil(OFF_TIME-was))return;
+  const sub=`Race ends in ${n}…`;
+  if(mine){$('msgS').textContent=sub;msgTimer=1.2;}else flash(OFF_MSG,sub,1.2);
+  if(!was)sfx.blip();
 }
 
 /* ---------- world animation ---------- */
@@ -1339,7 +1354,7 @@ function frame(now){
   requestAnimationFrame(frame);
   const dt=Math.min(.05,(now-last)/1000);last=now;T+=dt;
   readInput(dt);
-  if(state==='play'){physics(dt);checkGates();}
+  if(state==='play'){physics(dt);checkGates();checkCourse(dt);}
   else{P.y=waveH(P.x,P.z,T);P.lastSurf=P.y;}
   applyTOD(dt);updateSki(dt);updateWorld(dt);updateCamera(dt);updateAudio();
   if(state==='play')updateHUD(dt);
