@@ -27,10 +27,11 @@ Cruise around a sunny archipelago, race 3 laps through the ring gates, launch of
 
 ## How to play
 
-- **Race:** ride through the green **START** ring to begin a 3-lap race. A bobbing arrow marks the next gate. Your best time is saved in your browser. Changed your mind? Ride well away from the course and the race cancels itself after a short countdown.
+- **Race:** ride through the green **START** ring to begin a 3-lap race. A bobbing arrow marks the next gate. Changed your mind? Ride well away from the course and the race cancels itself after a short countdown.
 - **Tricks:** hit a ramp (or a big wave at speed), then hold left or right in the air to spin. Land a clean 360° or 720° for points and turbo. Miss the landing and you'll splash down. Tapping left or right just turns you a little, so you can line up your landing without losing speed.
 - **Turbo:** it refills when you pass through rings, collect stars, or land tricks.
 - **Stars:** 40 are scattered around. Some sit along the course, some float over the ramp landings, and the rest are tucked around the islands.
+- **Saving:** your stars, points, best time, secrets and settings (camera, pixels, music, sound) are kept in your browser for next time. To start over, use **Reset progress** on the title screen.
 
 ## Running locally
 
