@@ -991,7 +991,7 @@ function readInput(dt){
    Game state
    ===================================================================== */
 const G=21;
-const P={x:0,z:0,y:0,vy:0,vx:0,vz:0,h:0,speed:0,air:false,airT:0,spin:0,onRamp:false,boost:.5,lastSurf:0,pitch:0,roll:0,boosting:false,bumpCD:0};
+const P={x:0,z:0,y:0,vy:0,vx:0,vz:0,h:0,speed:0,air:false,airT:0,spin:0,spinHold:0,onRamp:false,boost:.5,lastSurf:0,pitch:0,roll:0,boosting:false,bumpCD:0};
 let state='loading',T=0,score=0,starCount=0,shake=0,camYaw=0,goals=0;
 const race={active:false,next:0,lap:0,time:0,laps:3,best:null};
 try{const b=parseFloat(localStorage.getItem('coconutcoast.best'));if(b>0)race.best=b;}catch(e){}
@@ -1051,6 +1051,8 @@ function drawMap(){
 /* =====================================================================
    Simulation
    ===================================================================== */
+// air steering: taps turn gently to line up the landing, holding one direction eases into a full spin
+const AIR_TURN=2.6,AIR_SPIN=7.9,ALIGN_MAX=1.75; // rad/s, rad/s, rad (~100°: less than this is lining up, not a missed spin)
 function physics(dt){
   const fx=Math.sin(P.h),fz=Math.cos(P.h);
   const here=terrainH(P.x,P.z);
@@ -1060,6 +1062,7 @@ function physics(dt){
   if(P.boosting)P.boost=Math.max(0,P.boost-dt*.38);
   const maxS=P.boosting?46:30;
   if(!P.air){
+    P.spinHold=0;
     const shallow=here>-1.4?1:0;
     P.speed+=input.thr*(P.boosting?36:17)*dt;
     P.speed-=P.speed*(.32+shallow*2.2)*dt;
@@ -1070,7 +1073,8 @@ function physics(dt){
     P.h-=turn*dt;P.speed-=Math.abs(input.steerS)*P.speed*.12*dt;
     const k=1-Math.exp(-3.4*dt);P.vx+=(Math.sin(P.h)*P.speed-P.vx)*k;P.vz+=(Math.cos(P.h)*P.speed-P.vz)*k;
   }else{
-    P.spin+=input.steerS*-7.6*dt;P.airT+=dt;P.vx*=1-.05*dt;P.vz*=1-.05*dt;
+    const sd=Math.sign(input.steer);P.spinHold=sd&&sd===Math.sign(P.spinHold)?P.spinHold+sd*dt:sd*dt;
+    P.spin-=input.steerS*lerp(AIR_TURN,AIR_SPIN,smooth(.1,.3,Math.abs(P.spinHold)))*dt;P.airT+=dt;P.vx*=1-.05*dt;P.vz*=1-.05*dt;
   }
   const ox=P.x,oz=P.z;P.x+=P.vx*dt;P.z+=P.vz*dt;
   P.bumpCD-=dt;
@@ -1118,9 +1122,12 @@ function land(){
   if(P.airT>.3&&n>=1&&err<1.05){
     const pts=n*n*300+(P.airT>1?150:0);score+=pts;P.boost=Math.min(1,P.boost+.3*n);
     flash(`${n*360}° SPIN!`,`+${pts}`,1.4);sfx.trick(n);P.h+=P.spin-Math.sign(P.spin)*n*TAU;
-  }else if(a>1.05){
+  }else if(a>ALIGN_MAX){
     P.h+=P.spin;P.speed*=.25;P.vx*=.3;P.vz*=.3;flash('KER-SPLASH!','Land facing forward!',1.2);
-  }else if(P.airT>.9){score+=100;P.boost=Math.min(1,P.boost+.12);flash('BIG AIR!','+100',1.1);}
+  }else{
+    P.h+=P.spin;
+    if(P.airT>.9){score+=100;P.boost=Math.min(1,P.boost+.12);flash('BIG AIR!','+100',1.1);}
+  }
   P.spin=0;
   if(impact>3){splash(P.x,P.z,Math.min(40,impact*2.5),Math.min(1.4,impact/10),T);sfx.splash(Math.min(1,impact/14));shake=Math.min(.6,impact/25);}
 }
