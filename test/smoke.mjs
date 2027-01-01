@@ -52,12 +52,15 @@ try{
       const flood=(k,mark)=>{const todo=[k];let n=0;open[k]=mark;while(todo.length){const q=todo.pop();n++;for(const d of [1,-1,N,-N])if(open[q+d]===1){open[q+d]=mark;todo.push(q+d);}}return n;};
       const cell=(x,z)=>(Math.round(z/S)+c)*N+Math.round(x/S)+c,cut=[];flood(cell(P.x,P.z),2);
       for(let k=0;k<open.length;k++)if(open[k]===1){const n=flood(k,3);if(n>=20)cut.push(`${n*S*S} sq units at ${at((k%N-c)*S,(Math.floor(k/N)-c)*S)}`);} // smaller gaps are just nooks between rocks
-      return {badStars,badGates,cut,lost:stars.filter(s=>open[cell(s.x,s.z)]===3).map(s=>s.id)};
+      // golden coconuts over water must be in the same open water as the start (the rest sit on land); they're picked up from about 3 units away
+      const lostCocos=window.__game.cocos.filter(c=>wet(c.x,c.z)&&![0,S,-S].some(dx=>[0,S,-S].some(dz=>open[cell(c.x+dx,c.z+dz)]===2))).map(c=>`${c.id} ${at(c.x,c.z)}`);
+      return {badStars,badGates,cut,lost:stars.filter(s=>open[cell(s.x,s.z)]===3).map(s=>s.id),lostCocos};
     });
     check('stars are over open water',world.badStars);
     check('gates are over open water',world.badGates);
     check('no water is cut off from the start',world.cut);
     check('every star can be reached',world.lost);
+    check('golden coconuts over water can be reached',world.lostCocos);
 
     const race=await page.evaluate(()=>{
       const G=window.__game,{P}=G,held={},TAU=Math.PI*2;
