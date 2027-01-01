@@ -205,8 +205,16 @@ const SAVED=(()=>{ // cleaned-up copy of what's stored: anything missing or corr
 /* =====================================================================
    World shape — waves + islands (shared by physics and rendering)
    ===================================================================== */
-const WAVE_GLSL=`float wave(vec2 p,float t){return 0.38*sin(p.x*0.075+t*1.1)+0.27*sin(p.y*0.105+t*1.35)+0.16*sin((p.x+p.y)*0.16+t*1.9)+0.07*sin((p.x-p.y)*0.29+t*2.6);}`;
-function waveH(x,z,t){return 0.38*Math.sin(x*0.075+t*1.1)+0.27*Math.sin(z*0.105+t*1.35)+0.16*Math.sin((x+z)*0.16+t*1.9)+0.07*Math.sin((x-z)*0.29+t*2.6);}
+// every wave is a*sin((x*dx+z*dz)*k+t*w). Physics (waveH) and the water shader (WAVE_GLSL) both come from this one table
+const WAVES=[
+  {a:.38,dx:1,dz:0, k:.075,w:1.1},
+  {a:.27,dx:0,dz:1, k:.105,w:1.35},
+  {a:.16,dx:1,dz:1, k:.16, w:1.9},
+  {a:.07,dx:1,dz:-1,k:.29, w:2.6},
+];
+const glf=n=>Number.isInteger(n)?n.toFixed(1):String(n); // GLSL floats need a decimal point
+const WAVE_GLSL=`float wave(vec2 p,float t){return ${WAVES.map(({a,dx,dz,k,w})=>`${glf(a)}*sin((p.x*${glf(dx)}+p.y*${glf(dz)})*${glf(k)}+t*${glf(w)})`).join('+')};}`;
+function waveH(x,z,t){let h=0;for(const {a,dx,dz,k,w} of WAVES)h+=a*Math.sin((x*dx+z*dz)*k+t*w);return h;}
 
 const ISLANDS=[
   {x:0,   z:0,   r:112,h:30,s:1.3},   // Coconut Island
@@ -619,10 +627,10 @@ function rampLocal(r,x,z){const px=x-r.x,pz=z-r.z;return {u:px*r.dx+pz*r.dz,w:px
    Build islands' decorations
    ===================================================================== */
 const main=ISLANDS[0];
-// Pier
+// Pier. s: where it meets the shore, u0..u1: the plank ramp up from the sand, top/end: walkable deck height and length, base: ground under the ramp (set when it's built)
+const PIER={s:shoreAt(main,.26,0),len:30,rot:0,top:3,end:29.5,u0:-11,u1:-6.4,base:0};PIER.rot=Math.atan2(PIER.s.nx,PIER.s.nz);
 {
-  const ang=0.26,s=shoreAt(main,ang,0);
-  const len=30,rot=Math.atan2(s.nx,s.nz),deckY=2.9;
+  const {s,len,rot}=PIER,deckY=2.9;
   for(let d=-6;d<len;d+=0.9){const x=s.x+s.nx*d,z=s.z+s.nz*d;P_B.add(box(4.4,.2,.78),(Math.round(d/0.9)%2)?0xb07a45:0x9c6a3a,M([x,deckY,z],[0,rot,rand(-.02,.02)]),{jitter:.15});}
   for(let d=0;d<len;d+=5){for(const sd of [-1,1]){const x=s.x+s.nx*d+s.nz*sd*2.05,z=s.z+s.nz*d-s.nx*sd*2.05;
     P_B.add(cyl(.22,.24,13,6),0x7a4f2a,M([x,-9.5,z]));P_B.add(cyl(.08,.08,1.1,4),0x7a4f2a,M([x,deckY,z]));obstacles.push({x,z,r:.55,top:deckY});}}
@@ -631,10 +639,7 @@ const main=ISLANDS[0];
   // pier-end lantern posts
   const ex=s.x+s.nx*(len-0.5),ez=s.z+s.nz*(len-0.5);
   for(const sd of [-1,1]){const x=ex+s.nz*sd*1.9,z=ez-s.nx*sd*1.9;P_B.add(cyl(.1,.1,2.4,5),0x333344,M([x,deckY,z]));G_B.add(ico(.32,1),0xffe07a,M([x,deckY+2.6,z]));}
-  // a little "welcome" sign at the pier's land end
-  const sx=s.x-s.nx*5+s.nz*3.4,sz=s.z-s.nz*5-s.nx*3.4;
   reserved.push({x:s.x+s.nx*len/2,z:s.z+s.nz*len/2,r:len/2+3},{x:s.x-s.nx*6,z:s.z-s.nz*6,r:6});
-  window.__pier={s,len,rot,sx,sz};
 }
 // Huts, umbrellas, sandcastle on the main beach near the pier
 {
@@ -752,7 +757,7 @@ const balls=[];
   const B=new Builder();const cols=[0xff3b3b,0xffffff,0x2f7bff,0xffd23a,0xffffff,0x3fdc7a];
   B.add(new THREE.SphereGeometry(1.1,12,8),(cx,cy,cz)=>Math.abs(cy)>0.95?0xffffff:cols[Math.floor((Math.atan2(cz,cx)+Math.PI)/TAU*6)%6],null,{jitter:0});
   const g=B.geometry();
-  const s=window.__pier.s;
+  const {s}=PIER;
   for(let k=0;k<5;k++){const x=s.x+s.nx*rand(10,40)+s.nz*rand(-25,25),z=s.z+s.nz*rand(10,40)-s.nx*rand(-25,25);if(terrainH(x,z)>-1)continue;
     const m=new THREE.Mesh(g,dynMat);scene.add(m);balls.push({m,x,z,vx:0,vz:0,q:new THREE.Quaternion(),sides:[],cd:0,lastGate:-1});}
   // one ball floats just ahead of the start ring, ready to be nudged through
@@ -800,15 +805,14 @@ const duck={g:new THREE.Group(),on:false,rise:0,x:0,z:0,honkCD:0,squash:0,yaw:0,
   B.add(box(.06,.06,.7),0x111122,M([.6,2.5,1.5]));B.add(box(.06,.06,.7),0x111122,M([-.6,2.5,1.5]));
   B.add(cyl(.62,.7,.32,10),0xffffff,M([0,2.95,1.0]));B.add(cyl(.72,.72,.08,10),0x2f7bff,M([0,2.95,1.0]));
   const m=B.mesh(dynMat);m.scale.setScalar(3.6);duck.g.add(m);duck.mesh=m;duck.g.rotation.order='YXZ';duck.g.visible=false;scene.add(duck.g);
-  const pr=window.__pier,ex=pr.s.x+pr.s.nx*(pr.len+26),ez=pr.s.z+pr.s.nz*(pr.len+26);
-  duck.x=ex+pr.s.nz*14;duck.z=ez-pr.s.nx*14;duck.yaw=Math.atan2(-pr.s.nx,-pr.s.nz);
+  const {s,len}=PIER,ex=s.x+s.nx*(len+26),ez=s.z+s.nz*(len+26);
+  duck.x=ex+s.nz*14;duck.z=ez-s.nx*14;duck.yaw=Math.atan2(-s.nx,-s.nz);
 }
 let duckUnlocked=SAVED.secrets.includes('duck');
 function showDuck(instant){if(duck.on)return;duck.on=true;duck.g.visible=true;duck.rise=instant?1:0;obstacles.push({x:duck.x,z:duck.z,r:6.5,top:20});}
 const fireworks=[];
 
 // Plank ramp from the sand up to the pier deck (built last so it doesn't shift the seeded layout)
-const PIER={...window.__pier,top:3,end:29.5,u0:-11,u1:-6.4,base:0};
 {
   const {s,rot,top,u0,u1}=PIER,L=u1-u0,at=u=>[s.x+s.nx*u,s.z+s.nz*u],[ax,az]=at(u0),[mx,mz]=at((u0+u1)/2);
   const y0=PIER.base=groundH(ax,az),n=6,base=mul(M([mx,(y0+top)/2-.1,mz],[0,rot,0]),M([0,0,0],[-Math.atan2(top-y0,L),0,0]));
@@ -905,7 +909,8 @@ const TODS=[
   {name:'Starry Night',top:0x040a24,hor:0x1c3062,fog:0x16264f,sunCol:0xc8d8ff,sunI:.8,hemiS:0x6a88c8,hemiG:0x2a3458,hemiI:1.5,deep:0x0a2a5a,shallow:0x177a8a,sky:0x3a5490,sunDir:[-.3,.5,-.8],cloud:0x4a5a88,mount:0x1a2a55,night:1,near:110,far:700},
 ];
 const cur={};const _starHot=new THREE.Color(1,.8,.3);
-function todSnapshot(src){const o={};for(const k in src){const v=src[k];if(typeof v==='number'&&k!=='sunI'&&k!=='hemiI'&&k!=='night'&&k!=='near'&&k!=='far')o[k]=new THREE.Color(v);else if(Array.isArray(v))o[k]=new THREE.Vector3(...v).normalize();else o[k]=v;}return o;}
+const TOD_COLORS=new Set(['top','hor','fog','sunCol','hemiS','hemiG','deep','shallow','sky','cloud','mount']); // the preset fields that are hex colors; other numbers stay plain numbers
+function todSnapshot(src){const o={};for(const k in src){const v=src[k];o[k]=TOD_COLORS.has(k)?new THREE.Color(v):Array.isArray(v)?new THREE.Vector3(...v).normalize():v;}return o;}
 let todIdx=0,todFrom=todSnapshot(TODS[0]),todTo=todFrom,todT=1;
 Object.assign(cur,todSnapshot(TODS[0]));
 function setTOD(i){todIdx=i;todFrom={};for(const k in cur)todFrom[k]=cur[k]?.clone?cur[k].clone():cur[k];todTo=todSnapshot(TODS[i]);todT=0;toast('☀ '+TODS[i].name);}
@@ -1111,13 +1116,16 @@ const G=21;
 const P={x:0,z:0,y:0,vy:0,vx:0,vz:0,h:0,speed:0,air:false,airT:0,spin:0,spinHold:0,onRamp:false,boost:.5,lastSurf:0,pitch:0,roll:0,boosting:false,bumpCD:0,foot:false,rideT:0,step:0};
 let state='loading',T=0,score=SAVED.score,starCount=stars.filter(s=>s.got).length,shake=0,camYaw=0,goals=SAVED.goals;
 const race={active:false,next:0,lap:0,time:0,laps:3,best:SAVED.best,offT:0};
+const addBoost=v=>{P.boost=Math.min(1,P.boost+v);};
 const CAMS=[{name:'Chase cam',d:11,h:4.2,look:1.7},{name:'Close cam',d:7,h:2.6,look:1.5},{name:'Sky cam',d:20,h:9,look:2.2}];let camIdx=SAVED.cam%CAMS.length;
 const RES=[{name:'Chunky pixels (360p)',h:360,pix:true},{name:'Extra crunchy (240p)',h:240,pix:true},{name:'Smooth (full res)',h:0,pix:false}];let resIdx=SAVED.res%RES.length;
 
+function startRace(){race.active=true;race.lap=1;race.next=1;race.time=0;race.offT=0;updateGateColors();}
+function endRace(){race.active=false;race.next=0;race.offT=0;updateGateColors();} // finished, cancelled or reset
 function resetPlayer(msg){
   const g=gates[0];P.x=g.x-g.dx*34;P.z=g.z-g.dz*34;P.h=Math.atan2(g.dx,g.dz);P.speed=0;P.vx=P.vz=0;P.air=P.foot=false;P.spin=0;P.y=waveH(P.x,P.z,T);P.vy=0;P.lastSurf=P.y;
   camYaw=P.h;camera.position.set(P.x-Math.sin(P.h)*11,5,P.z-Math.cos(P.h)*11);
-  race.active=false;race.next=0;race.offT=0;updateGateColors();
+  endRace();
   if(msg)flash('BACK TO THE START','',1.2);
 }
 function startGame(){
@@ -1201,56 +1209,74 @@ function drawMap(){
    ===================================================================== */
 // air steering: taps turn gently to line up the landing, holding one direction eases into a full spin
 const AIR_TURN=2.6,AIR_SPIN=7.9,ALIGN_MAX=1.75; // rad/s, rad/s, rad (~100°: less than this is lining up, not a missed spin)
+// one riding step. Order matters: move, push out of whatever was hit, then settle on the water, a ramp or in the air
 function physics(dt){
   if(P.foot){walk(dt);return;}
-  const fx=Math.sin(P.h),fz=Math.cos(P.h);
-  const here=terrainH(P.x,P.z);
-  const wantBoost=input.boost&&P.boost>.01&&!P.air&&P.speed>2;
+  if(P.air)steerAir(dt);else steerWater(dt);
+  const ox=P.x,oz=P.z;P.x+=P.vx*dt;P.z+=P.vz*dt;
+  P.bumpCD-=dt;P.rideT-=dt;
+  if(hitLand(ox,oz))return;
+  hitObstacles();
+  const on=hitRamps(ox,oz);
+  hitWorldEdge();
+  settle(dt,on);
+}
+// (nx,nz) points away from what was hit. k=1 stops the motion into it, more than 1 bounces back
+function bounce(nx,nz,k){const vn=P.vx*nx+P.vz*nz;if(vn<0){P.vx-=k*vn*nx;P.vz-=k*vn*nz;}}
+function steerWater(dt){
+  const wantBoost=input.boost&&P.boost>.01&&P.speed>2;
   if(wantBoost&&!P.boosting)sfx.boost();
   P.boosting=wantBoost;
   if(P.boosting)P.boost=Math.max(0,P.boost-dt*.38);
-  const maxS=P.boosting?46:30;
-  if(!P.air){
-    P.spinHold=0;
-    const shallow=here>-1.4?1:0;
-    P.speed+=input.thr*(P.boosting?36:17)*dt;
-    P.speed-=P.speed*(.32+shallow*2.2)*dt;
-    if(P.speed>maxS)P.speed-=(P.speed-maxS)*2.5*dt;
-    if(input.brake){P.speed-=(P.speed>0?26:9)*dt;if(P.speed<-9)P.speed=-9;}
-    if(!input.thr&&!input.brake&&Math.abs(P.speed)<.4)P.speed*=.9;
-    const turn=input.steerS*1.9*(1-.3*Math.min(1,Math.abs(P.speed)/40))*clamp(Math.abs(P.speed)/6,.3,1)*(P.speed>=-.5?1:-1);
-    P.h-=turn*dt;P.speed-=Math.abs(input.steerS)*P.speed*.12*dt;
-    const k=1-Math.exp(-3.4*dt);P.vx+=(Math.sin(P.h)*P.speed-P.vx)*k;P.vz+=(Math.cos(P.h)*P.speed-P.vz)*k;
-  }else{
-    const sd=Math.sign(input.steer);P.spinHold=sd&&sd===Math.sign(P.spinHold)?P.spinHold+sd*dt:sd*dt;
-    P.spin-=input.steerS*lerp(AIR_TURN,AIR_SPIN,smooth(.1,.3,Math.abs(P.spinHold)))*dt;P.airT+=dt;P.vx*=1-.05*dt;P.vz*=1-.05*dt;
-  }
-  const ox=P.x,oz=P.z;P.x+=P.vx*dt;P.z+=P.vz*dt;
-  P.bumpCD-=dt;P.rideT-=dt;
-  // land: riding in hops off the ski, drifting along or just back on the water only nudges away
-  const th=terrainH(P.x,P.z);
-  if(th>-0.5&&th>P.y-0.7){
-    const e=1.5,gx=terrainH(P.x+e,P.z)-terrainH(P.x-e,P.z),gz=terrainH(P.x,P.z+e)-terrainH(P.x,P.z-e);const l=Math.hypot(gx,gz)||1,nx=-gx/l,nz=-gz/l;
-    const vn=P.vx*nx+P.vz*nz;if(vn<0&&P.rideT<=0){goAshore();return;}
-    P.x=ox+nx*.25;P.z=oz+nz*.25;if(vn<0){P.vx-=1.5*vn*nx;P.vz-=1.5*vn*nz;}
-    if(Math.abs(P.speed)>8&&P.bumpCD<=0){sfx.bump();P.bumpCD=.5;shake=.25;splash(P.x,P.z,10,.6,T);}
-    P.speed*=.55;
-  }
-  // obstacles
-  for(const o of obstacles){const dx=P.x-o.x,dz=P.z-o.z,d=Math.hypot(dx,dz),rr=o.r+1.1;
-    if(d<rr&&P.y<o.top){const nx=dx/(d||1),nz=dz/(d||1);P.x=o.x+nx*rr;P.z=o.z+nz*rr;const vn=P.vx*nx+P.vz*nz;if(vn<0){P.vx-=1.6*vn*nx;P.vz-=1.6*vn*nz;}
-      if(Math.abs(P.speed)>6&&P.bumpCD<=0){sfx.bump();P.bumpCD=.4;shake=.2;}P.speed*=.6;}}
-  // ramps
-  let onR=null,rampY=0;
-  for(const r of ramps){const {u,w}=rampLocal(r,P.x,P.z);if(Math.abs(w)<r.W/2+.3&&u>-.5&&u<r.L){const ry=r.H*Math.max(0,u)/r.L-.6;
-      if(P.y>ry-1.4){onR=r;rampY=ry;}else{P.x=ox;P.z=oz;const vn=P.vx*r.dx+P.vz*r.dz;P.vx-=1.8*vn*r.dx;P.vz-=1.8*vn*r.dz;P.speed*=-.3;if(P.bumpCD<=0){sfx.bump();P.bumpCD=.4;}}}}
-  // world edge
-  const rd=Math.hypot(P.x,P.z);if(rd>WORLD_R){const nx=P.x/rd,nz=P.z/rd;P.x=nx*WORLD_R;P.z=nz*WORLD_R;const vn=P.vx*nx+P.vz*nz;if(vn>0){P.vx-=1.5*vn*nx;P.vz-=1.5*vn*nz;}P.speed*=.7;
-    if(msgTimer<=0)flash('TOO FAR!','The cozy waters are back that way',1.2);}
-  // vertical
+  const maxS=P.boosting?46:30,shallow=terrainH(P.x,P.z)>-1.4?1:0;
+  P.spinHold=0;
+  P.speed+=input.thr*(P.boosting?36:17)*dt;
+  P.speed-=P.speed*(.32+shallow*2.2)*dt;
+  if(P.speed>maxS)P.speed-=(P.speed-maxS)*2.5*dt;
+  if(input.brake){P.speed-=(P.speed>0?26:9)*dt;if(P.speed<-9)P.speed=-9;}
+  if(!input.thr&&!input.brake&&Math.abs(P.speed)<.4)P.speed*=.9;
+  const turn=input.steerS*1.9*(1-.3*Math.min(1,Math.abs(P.speed)/40))*clamp(Math.abs(P.speed)/6,.3,1)*(P.speed>=-.5?1:-1);
+  P.h-=turn*dt;P.speed-=Math.abs(input.steerS)*P.speed*.12*dt;
+  const k=1-Math.exp(-3.4*dt);P.vx+=(Math.sin(P.h)*P.speed-P.vx)*k;P.vz+=(Math.cos(P.h)*P.speed-P.vz)*k;
+}
+function steerAir(dt){
+  P.boosting=false;
+  const sd=Math.sign(input.steer);P.spinHold=sd&&sd===Math.sign(P.spinHold)?P.spinHold+sd*dt:sd*dt;
+  P.spin-=input.steerS*lerp(AIR_TURN,AIR_SPIN,smooth(.1,.3,Math.abs(P.spinHold)))*dt;P.airT+=dt;P.vx*=1-.05*dt;P.vz*=1-.05*dt;
+}
+// riding in hops off the ski (returns true); drifting along or just back on the water only nudges away
+function hitLand(ox,oz){
+  const th=terrainH(P.x,P.z);if(th<=-0.5||th<=P.y-0.7)return false;
+  const e=1.5,gx=terrainH(P.x+e,P.z)-terrainH(P.x-e,P.z),gz=terrainH(P.x,P.z+e)-terrainH(P.x,P.z-e),l=Math.hypot(gx,gz)||1,nx=-gx/l,nz=-gz/l;
+  if(P.vx*nx+P.vz*nz<0&&P.rideT<=0){goAshore();return true;}
+  P.x=ox+nx*.25;P.z=oz+nz*.25;bounce(nx,nz,1.5);
+  if(Math.abs(P.speed)>8&&P.bumpCD<=0){sfx.bump();P.bumpCD=.5;shake=.25;splash(P.x,P.z,10,.6,T);}
+  P.speed*=.55;return false;
+}
+function hitObstacles(){
+  for(const o of obstacles){const dx=P.x-o.x,dz=P.z-o.z,d=Math.hypot(dx,dz),rr=o.r+1.1;if(d>=rr||P.y>=o.top)continue;
+    const nx=dx/(d||1),nz=dz/(d||1);P.x=o.x+nx*rr;P.z=o.z+nz*rr;bounce(nx,nz,1.6);
+    if(Math.abs(P.speed)>6&&P.bumpCD<=0){sfx.bump();P.bumpCD=.4;shake=.2;}P.speed*=.6;}
+}
+const rampAt=(x,z)=>ramps.find(r=>{const {u,w}=rampLocal(r,x,z);return Math.abs(w)<r.W/2+.3&&u>-.5&&u<r.L;}); // ramps never overlap
+// the ramp we're on or above as {r,y}, or null. Running into its side or back throws the ski back
+function hitRamps(ox,oz){
+  const r=rampAt(P.x,P.z);if(!r)return null;
+  const y=r.H*Math.max(0,rampLocal(r,P.x,P.z).u)/r.L-.6;if(P.y>y-1.4)return {r,y};
+  const s=P.vx*r.dx+P.vz*r.dz>0?-1:1;P.x=ox;P.z=oz;bounce(r.dx*s,r.dz*s,1.8);P.speed*=-.3;
+  if(P.bumpCD<=0){sfx.bump();P.bumpCD=.4;}
+  return null;
+}
+function hitWorldEdge(){
+  const rd=Math.hypot(P.x,P.z);if(rd<=WORLD_R)return;
+  const nx=P.x/rd,nz=P.z/rd;P.x=nx*WORLD_R;P.z=nz*WORLD_R;bounce(-nx,-nz,1.5);P.speed*=.7;
+  if(msgTimer<=0)flash('TOO FAR!','The cozy waters are back that way',1.2);
+}
+// vertical motion: follow the water or the ramp `on` (from hitRamps), take off, fall and land
+function settle(dt,on){
   const surf=waveH(P.x,P.z,T);
-  if(onR&&rampY>surf-0.2&&P.y<=rampY+.8){
-    P.air=false;P.onRamp=true;P.y=rampY;const along=P.vx*onR.dx+P.vz*onR.dz;P.vy=along*onR.H/onR.L;
+  if(on&&on.y>surf-0.2&&P.y<=on.y+.8){
+    P.air=false;P.onRamp=true;P.y=on.y;P.vy=(P.vx*on.r.dx+P.vz*on.r.dz)*on.r.H/on.r.L;
   }else{
     if(P.onRamp&&!P.air){P.onRamp=false;if(P.y>surf+.3){P.air=true;P.vy+=2.5;P.airT=0;P.spin=0;}}
     if(!P.air){
@@ -1261,7 +1287,7 @@ function physics(dt){
   }
   if(P.air){
     P.vy-=G*dt;P.y+=P.vy*dt;
-    const ground=onR?Math.max(surf,rampY):surf;
+    const ground=on?Math.max(surf,on.y):surf;
     if(P.y<=ground){P.y=ground;land();}
   }
   P.lastSurf=surf;
@@ -1300,13 +1326,13 @@ function land(){
   const impact=-P.vy;P.air=false;P.vy=0;
   const a=Math.abs(P.spin),n=Math.round(a/TAU),err=Math.abs(a-n*TAU);
   if(P.airT>.3&&n>=1&&err<1.05){
-    const pts=n*n*300+(P.airT>1?150:0);score+=pts;P.boost=Math.min(1,P.boost+.3*n);
+    const pts=n*n*300+(P.airT>1?150:0);score+=pts;addBoost(.3*n);
     flash(`${n*360}° SPIN!`,`+${pts}`,1.4);sfx.trick(n);P.h+=P.spin-Math.sign(P.spin)*n*TAU;
   }else if(a>ALIGN_MAX){
     P.h+=P.spin;P.speed*=.25;P.vx*=.3;P.vz*=.3;flash('KER-SPLASH!','Land facing forward!',1.2);
   }else{
     P.h+=P.spin;
-    if(P.airT>.9){score+=100;P.boost=Math.min(1,P.boost+.12);flash('BIG AIR!','+100',1.1);}
+    if(P.airT>.9){score+=100;addBoost(.12);flash('BIG AIR!','+100',1.1);}
   }
   P.spin=0;
   if(impact>3){splash(P.x,P.z,Math.min(40,impact*2.5),Math.min(1.4,impact/10),T);sfx.splash(Math.min(1,impact/14));shake=Math.min(.6,impact/25);}
@@ -1321,19 +1347,16 @@ function checkGates(){
   for(const [k,g] of gates.entries())if(!list.includes(k))g.side=((P.x-g.x)*g.dx+(P.z-g.z)*g.dz);
 }
 function passGate(i){
-  P.boost=Math.min(1,P.boost+.22);sfx.ring();
+  addBoost(.22);sfx.ring();
   for(let k=0;k<20;k++){const a=rand(0,TAU);const g=gates[i];spawn(g.x+Math.cos(a)*RING_R*g.dz,2.2+Math.sin(a)*RING_R,g.z-Math.cos(a)*RING_R*g.dx,rand(-3,3),rand(0,4),rand(-3,3),rand(.6,1),.5,.1,0xffe14a,6);}
-  if(!race.active){race.active=true;race.lap=1;race.next=1;race.time=0;race.offT=0;flash('GO!','Lap 1 of 3',1.2);}
-  else{
-    if(i===0){race.lap++;
-      if(race.lap>race.laps){race.active=false;const t=race.time;let sub='Time  '+fmt(t);
-        if(!race.best||t<race.best){race.best=t;sub+='  ·  NEW RECORD!';}
-        score+=1000;flash('FINISH!',sub,3.2);sfx.fanfare();updateGateColors();return;}
-      flash(race.lap===race.laps?'FINAL LAP!':'LAP '+race.lap,fmt(race.time),1.3);
-    }
-    race.next=(race.next+1)%NG;
+  if(!race.active){startRace();flash('GO!',`Lap 1 of ${race.laps}`,1.2);return;}
+  if(i===0){race.lap++;
+    if(race.lap>race.laps){const t=race.time;let sub='Time  '+fmt(t);endRace();
+      if(!race.best||t<race.best){race.best=t;sub+='  ·  NEW RECORD!';}
+      score+=1000;flash('FINISH!',sub,3.2);sfx.fanfare();return;}
+    flash(race.lap===race.laps?'FINAL LAP!':'LAP '+race.lap,fmt(race.time),1.3);
   }
-  updateGateColors();
+  race.next=(race.next+1)%NG;updateGateColors();
 }
 
 // wandering off the racing line (or going ashore) for a few seconds ends the race, no hard feelings
@@ -1343,7 +1366,7 @@ function checkCourse(dt){
   const d=P.foot?1e9:distToCourse(P.x,P.z),was=race.offT,mine=msgTimer>0&&$('msgT').textContent===OFF_MSG;
   if(d<(was>0?BACK_DIST:OFF_DIST)){race.offT=0;if(was>0&&mine)msgTimer=.01;return;}
   race.offT+=dt;
-  if(race.offT>=OFF_TIME){race.active=false;race.next=0;race.offT=0;updateGateColors();flash('RACE CANCELLED','Back to exploring!',2);return;}
+  if(race.offT>=OFF_TIME){endRace();flash('RACE CANCELLED','Back to exploring!',2);return;}
   const n=Math.ceil(OFF_TIME-race.offT);
   if(was>0&&n===Math.ceil(OFF_TIME-was))return;
   const sub=`Race ends in ${n}…`;
@@ -1351,35 +1374,47 @@ function checkCourse(dt){
   if(!was)sfx.blip();
 }
 
-/* ---------- world animation ---------- */
+/* ---------- world per frame: scenery, plus the stars and balls you can touch ---------- */
 const _v=new THREE.Vector3();
+// the order is fixed: several of these draw from rng
 function updateWorld(dt){
   shared.uTime.value=T;
+  updateBackdrop();updateCourse();updateStars(dt);updateBoats();updateBalls(dt);updateDuck(dt);updateFireworks(dt);updateDolphins(dt);updateGulls();
+  beamPivot.rotation.y=T*.8;
+  updateParticles(dt,T);
+}
+function updateBackdrop(){
   // water follows camera (snapped to grid so it doesn't swim)
   const step=WSIZE/WSEG;water.position.set(Math.round(camera.position.x/step)*step,0,Math.round(camera.position.z/step)*step);
   farSea.position.x=water.position.x;farSea.position.z=water.position.z;
   sky.position.copy(camera.position);
   clouds.rotation.y=T*.004;
   for(const g of [clouds,mounts])g.position.set(camera.position.x*.5,0,camera.position.z*.5); // drift along, so they stay far off at the edge of the world
-  // gates & arrow
+}
+function updateCourse(){ // gates, arrow and buoys
   gates.forEach((g,i)=>{g.mesh.position.y=2.2+Math.sin(T*1.5+i)*.15;});
   const tg=race.active?gates[race.next]:gates[0];arrow.position.set(tg.x,RING_R+5.2+Math.sin(T*4)*.6,tg.z);arrow.rotation.y=T*2.5;
   arrow.material.color.setHex(race.active?0xffe14a:0x7cff6a);
   for(const b of buoys){const u=b.userData;b.position.set(u.x,waveH(u.x,u.z,T)-.1,u.z);b.rotation.z=Math.sin(T*1.7+u.ph)*.12;b.rotation.x=Math.cos(T*1.3+u.ph)*.12;}
-  // stars
+}
+function updateStars(dt){
   for(const s of stars){
     if(s.got){s.refl.visible=false;if(s.anim>0){s.anim-=dt;const k=1-s.anim/.4;s.m.scale.setScalar(1+k*1.2);s.m.position.y+=dt*8;s.m.rotation.y+=dt*20;if(s.anim<=0)s.m.visible=false;}continue;}
     s.m.position.y=s.y+Math.sin(T*2+s.ph)*.3;s.m.rotation.y=T*2.2+s.ph;
     s.halo.scale.setScalar(5.6+Math.sin(T*3+s.ph)*.7);
     s.refl.position.set(s.x,waveH(s.x,s.z,T)+.08,s.z);s.refl.scale.setScalar(.85+.15*Math.sin(T*2+s.ph)*(s.y<3?1:0)+(s.y<3?0:-.25));
-    if(state==='play'){const dx=P.x-s.x,dz=P.z-s.z,dy=(P.y+1)-s.m.position.y;if(dx*dx+dz*dz+dy*dy<10){
-      s.got=true;s.anim=.4;starCount++;score+=50;P.boost=Math.min(1,P.boost+.1);sfx.star();
-      for(let k=0;k<16;k++)spawn(s.x,s.m.position.y,s.z,rand(-5,5),rand(1,7),rand(-5,5),rand(.4,.8),.45,.1,0xffe14a,10);
-      if(starCount===stars.length)flash('ALL STARS!','You found every star. Totally tubular!',3);}}
+    if(state==='play'){const dx=P.x-s.x,dz=P.z-s.z,dy=(P.y+1)-s.m.position.y;if(dx*dx+dz*dz+dy*dy<10)collectStar(s);}
   }
-  // boats
+}
+function collectStar(s){
+  s.got=true;s.anim=.4;starCount++;score+=50;addBoost(.1);sfx.star();
+  for(let k=0;k<16;k++)spawn(s.x,s.m.position.y,s.z,rand(-5,5),rand(1,7),rand(-5,5),rand(.4,.8),.45,.1,0xffe14a,10);
+  if(starCount===stars.length)flash('ALL STARS!','You found every star. Totally tubular!',3);
+}
+function updateBoats(){
   for(const b of boats){b.m.position.set(b.x,waveH(b.x,b.z,T)*.8-.2,b.z);b.m.rotation.y=b.r+Math.sin(T*.2+b.ph)*.1;b.m.rotation.z=Math.sin(T*1.1+b.ph)*.06;b.m.rotation.x=Math.sin(T*.9+b.ph)*.04;}
-  // beach balls
+}
+function updateBalls(dt){ // pushed by the player, and scoring through any ring
   for(const b of balls){
     if(state==='play'){const dx=b.x-P.x,dz=b.z-P.z,d=Math.hypot(dx,dz);if(d<2.6&&P.y<3){const nx=dx/(d||1),nz=dz/(d||1);const sp=Math.max(4,Math.hypot(P.vx,P.vz)*1.1);b.vx=nx*sp+P.vx*.3;b.vz=nz*sp+P.vz*.3;b.x=P.x+nx*2.6;b.z=P.z+nz*2.6;sfx.blip();splash(b.x,b.z,6,.4,T);}}
     b.x+=b.vx*dt;b.z+=b.vz*dt;b.vx*=1-.6*dt;b.vz*=1-.6*dt;
@@ -1390,9 +1425,11 @@ function updateWorld(dt){
     for(let i=0;i<NG;i++){const g=gates[i],dx=b.x-g.x,dz=b.z-g.z,side=dx*g.dx+dz*g.dz,lat=Math.abs(dx*g.dz-dz*g.dx),prev=b.sides[i];b.sides[i]=side;
       if(state==='play'&&prev!==undefined&&b.cd<=0&&i!==b.lastGate&&(prev<0)!==(side<0)&&Math.abs(side)<6&&lat<RING_R-.9){b.lastGate=i;ballGoal(b,g);break;}}
   }
-  updateDuck(dt);
+}
+function updateFireworks(dt){
   for(let i=fireworks.length-1;i>=0;i--){const f=fireworks[i];f.t-=dt;if(f.t<=0){burst(f.x,f.y,f.z);fireworks.splice(i,1);}}
-  // dolphins
+}
+function updateDolphins(dt){
   dolphinTimer-=dt;
   if(dolphinTimer<=0){
     dolphinTimer=rand(8,15);
@@ -1410,12 +1447,11 @@ function updateWorld(dt){
     d.m.visible=true;const x=d.x+d.dx*d.dist*k,z=d.z+d.dz*d.dist*k,y=-1.6+6.5*Math.sin(Math.PI*k);
     d.m.position.set(x,y,z);d.m.rotation.y=Math.atan2(d.dx,d.dz);d.m.rotation.x=-Math.atan2(6.5*Math.PI*Math.cos(Math.PI*k)/d.dur,d.dist/d.dur);d.m.rotation.z=Math.sin(k*3)*.2;
   }
-  // gulls
+}
+function updateGulls(){
   for(const g of gulls){const a=T*g.w+g.ph;g.g.position.set(g.cx+Math.cos(a)*g.r,g.h+Math.sin(T*.5+g.ph)*3,g.cz+Math.sin(a)*g.r);
     g.g.rotation.y=Math.atan2(-Math.sin(a)*Math.sign(g.w),Math.cos(a)*Math.sign(g.w));g.g.rotation.z=-Math.sign(g.w)*.25;
     const f=Math.sin(T*7+g.ph)*.5*(Math.sin(T*.7+g.ph)>-.3?1:.1);g.L.rotation.z=f;g.R.rotation.z=-f;}
-  beamPivot.rotation.y=T*.8;
-  updateParticles(dt,T);
 }
 
 /* ---------- beach-ball goals & the duck ---------- */
@@ -1423,7 +1459,7 @@ const CONFETTI=[0xff3b3b,0xffd23a,0x2f7bff,0x3fdc7a,0xff7ab0,0xffffff];
 function burst(x,y,z,n=70){const c=pick(CONFETTI),c2=pick(CONFETTI);for(let k=0;k<n;k++){const a=rand(0,TAU),e=Math.acos(rand(-1,1)),s=rand(10,15);
   spawn(x,y,z,Math.sin(e)*Math.cos(a)*s,Math.cos(e)*s,Math.sin(e)*Math.sin(a)*s,rand(1.2,1.8),.9,.25,k%3?c:c2,5);}sfx.firework();}
 function ballGoal(b,g){
-  goals++;b.cd=1.5;score+=500;P.boost=Math.min(1,P.boost+.3);
+  goals++;b.cd=1.5;score+=500;addBoost(.3);
   const w=$('goalWrap');w.classList.remove('on');void w.offsetWidth;w.classList.add('on');
   for(let k=0;k<90;k++){const a=rand(0,TAU),s=rand(3,10);spawn(g.x,RING_R+2,g.z,Math.cos(a)*s,rand(4,14),Math.sin(a)*s,rand(1.2,2),.5,.3,pick(CONFETTI),9);}
   sfx.goal();shake=.15;
@@ -1466,7 +1502,7 @@ function updateSki(dt){
   let pitchT,rollT;
   if(!P.air&&!P.onRamp){const hf=waveH(P.x+fx*1.5,P.z+fz*1.5,T),hb=waveH(P.x-fx*1.5,P.z-fz*1.5,T);pitchT=-Math.atan2(hf-hb,3)-Math.min(.12,Math.max(0,P.speed)/250);
     const rx=-fz,rz=fx,hr=waveH(P.x+rx,P.z+rz,T),hl=waveH(P.x-rx,P.z-rz,T);rollT=Math.atan2(hr-hl,2)*.6+input.steerS*.42*clamp(Math.abs(P.speed)/20,0,1);}
-  else if(P.onRamp){const r=ramps.find(r=>{const {u,w}=rampLocal(r,P.x,P.z);return Math.abs(w)<r.W/2+.3&&u>-.5&&u<r.L;});pitchT=r?-Math.atan2(r.H,r.L)*Math.sign(P.vx*r.dx+P.vz*r.dz):0;rollT=0;}
+  else if(P.onRamp){const r=rampAt(P.x,P.z);pitchT=r?-Math.atan2(r.H,r.L)*Math.sign(P.vx*r.dx+P.vz*r.dz):0;rollT=0;}
   else{pitchT=-Math.atan2(P.vy,Math.max(Math.abs(P.speed),6))*.7;rollT=input.steerS*.15;}
   const k=1-Math.exp(-(P.air?4:10)*dt);P.pitch+=(pitchT-P.pitch)*k;P.roll+=(rollT-P.roll)*k;
   ski.position.set(P.x,P.y-.05,P.z);ski.rotation.set(P.pitch,P.h+P.spin,P.roll);
@@ -1568,7 +1604,7 @@ async function boot(){
   requestAnimationFrame(t=>{last=t;frame(t);});
 }
 boot();
-window.__game={P,input,ramps,race,gates,stars,balls,duck,get goals(){return goals;},get song(){return song;},get audioState(){return AC?AC.state:'none';},get songReq(){return songReq;},startGame,setTOD,get state(){return state;}};
+window.__game={P,input,terrainH,obstacles,WORLD_R,ramps,race,gates,stars,balls,duck,get goals(){return goals;},get song(){return song;},get audioState(){return AC?AC.state:'none';},get songReq(){return songReq;},startGame,setTOD,get state(){return state;}};
 </script>
 </body>
 </html>
