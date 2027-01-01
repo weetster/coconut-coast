@@ -32,6 +32,8 @@ canvas#game.pix{image-rendering:pixelated;image-rendering:crisp-edges}
 #tally .score{font-size:18px;color:#fff;margin-top:6px}
 #tally .goals{font-size:18px;color:#bff6ff;margin-top:6px;display:none}
 #tally .goals.on{display:block;animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
+#tally .cocos{color:#ffe38a}
+.gc{display:inline-block;width:.8em;height:.95em;border-radius:50%;vertical-align:-.12em;border:2px solid var(--ink);background:radial-gradient(circle at 35% 30%,#fff7b8,#ffc21a 55%,#c98a00)}
 .bb{display:inline-block;width:.85em;height:.85em;border-radius:50%;vertical-align:-.08em;border:2px solid var(--ink);
   background:conic-gradient(#ff3b3b 0 60deg,#fff 0 120deg,#2f7bff 0 180deg,#ffd23a 0 240deg,#fff 0 300deg,#3fdc7a 0)}
 #speedo{position:absolute;right:20px;bottom:18px;text-align:right}
@@ -122,6 +124,7 @@ canvas#game.pix{image-rendering:pixelated;image-rendering:crisp-edges}
     <div class="stars">★ <span id="starEl">0</span><small style="font-size:.6em">/40</small></div>
     <div class="score" id="scoreEl">0 PTS</div>
     <div class="goals" id="goalWrap"><span class="bb"></span> <span id="goalEl">0 GOALS</span></div>
+    <div class="goals cocos" id="cocoWrap"><span class="gc"></span> <span id="cocoEl">0/4</span></div>
   </div>
   <canvas id="map" width="150" height="150"></canvas>
   <div id="speedo" class="bung ol">
@@ -225,29 +228,49 @@ const ISLANDS=[
   {x:-330,z:-120,r:20, h:4, s:6.6},
 ];
 const HOME=ISLANDS.slice(); // the seeded decorations only ever pick from these, so adding land below doesn't shift them
-// the outer regions, with open ocean in between. [x,z,r,h]; `rocks` scatters sea rocks offshore (left out where channels are narrow)
+// the outer regions, with open ocean in between. [x,z,r,h,extra]; `rocks` scatters sea rocks offshore (left out where channels are narrow)
+// title: shown on arrival within R. fog: a TODS color field the fog blends toward within R (fully by R-F), with its own near/far.
+// pal: ground colors for the terrain mesh (blended in within R). Each themed region also gets a landmark and a golden coconut (see "Regional landmarks")
 const REGIONS=[
-  {name:'islets',   x:700, z:110, rocks:0, land:[[0,0,34,6],[70,-34,28,5],[-62,-40,27,5],[18,74,31,6],[-66,44,28,4],[86,42,27,5],[6,-80,27,5],[-48,112,24,4],[136,-4,23,4]]},
-  {name:'mountain', x:130, z:-720,rocks:14,land:[[0,0,125,46],[165,70,32,8],[-150,-10,24,5]]},
-  {name:'sandbars', x:-710,z:-60, rocks:0, land:[[0,0,34,1],[28,46,28,1],[34,98,24,.6],[-14,-50,30,1],[-50,-96,26,.6],[-100,20,22,.6]],shoals:[[-40,0,95],[10,80,70],[-50,-80,70]]},
-  {name:'twins',    x:-220,z:690, rocks:12,land:[[0,0,76,22],[118,42,42,13],[-112,-34,30,7]]},
+  {name:'islets',   title:'Mangrove Maze',x:700, z:110, rocks:0, R:240,land:[[0,0,34,6],[70,-34,28,5],[-62,-40,27,5],[18,74,31,6],[-66,44,28,4],[86,42,27,5],[6,-80,27,5],[-48,112,24,4],[136,-4,23,4]],
+    fog:{col:'swamp',near:30,far:400,F:120},pal:{sand:0xc9b27a,wet:0x9c8656,grassA:0x3f9a3a,grassB:0x2a6e30}},
+  // a volcano (cone, with a crater of depth `crater`) and a warm lagoon cut into its flank: `bay` is a basin (x,z,r) at depth y, opening out along (dx,dz) for L with half-width w
+  {name:'mountain', title:'Ember Peak',x:130, z:-720,rocks:14,R:260,land:[[0,0,125,62,{cone:1,crater:22,bay:{x:0,z:82,r:27,y:-3.4,dx:0,dz:1,L:90,w:12}}],[165,70,32,8],[-150,-10,24,5]],
+    fog:{col:'ash',near:110,far:700,F:140},pal:{sand:0x6e6662,wet:0x57504d,grassA:0x7aa443,grassB:0x567f34,rock:0x5a4c48,top:0x3b3434}},
+  {name:'sandbars', title:'Stilt Village',x:-710,z:-60, rocks:0, R:230,land:[[0,0,34,1],[28,46,28,1],[34,98,24,.6],[-14,-50,30,1],[-50,-96,26,.6],[-100,20,22,.6]],shoals:[[-40,0,95],[10,80,70],[-50,-80,70]],
+    pal:{sand:0xfff1cc,wet:0xeed9a4}},
+  {name:'twins',    title:'Misty Ruins',x:-220,z:690, rocks:12,R:250,land:[[0,0,76,22],[118,42,42,13],[-112,-34,30,7]],
+    fog:{col:'mist',near:6,far:150,F:130},pal:{sand:0xd9cfb4,wet:0xb9ae92,grassA:0x5c9a6c,grassB:0x3b7352,rock:0x8d8c92}},
   {name:'shallows', x:0,   z:0,   rocks:0, land:[[505,-470,17,3],[-560,-480,20,4],[-610,390,16,3]],shoals:[[500,-480,100],[470,540,115],[-600,400,80],[-330,-520,70]]},
 ];
-REGIONS.forEach((g,k)=>{const at=([x,z,r,h],i,shoal)=>({x:g.x+x,z:g.z+z,r,h,s:(k*3.1+i*1.7+.9)%TAU,shoal});
+const REG=Object.fromEntries(REGIONS.map(g=>[g.name,g]));
+// how far into a region (x,z) is: 1 well inside, 0 outside R
+const regionK=(g,x,z,F=g.fog?.F??120)=>1-smooth(g.R-F,g.R,Math.hypot(x-g.x,z-g.z));
+REGIONS.forEach((g,k)=>{const at=([x,z,r,h,o],i,shoal)=>({x:g.x+x,z:g.z+z,r,h,s:(k*3.1+i*1.7+.9)%TAU,shoal,...o});
   g.land=g.land.map((a,i)=>at(a,i,false));ISLANDS.push(...g.land,...(g.shoals||[]).map((a,i)=>at(a,i+9,true)));});
 const reach=I=>I.r*(I.shoal?1.27:1.77); // beyond this an island adds nothing to the deep seabed (the wobbly outline is at most 1.26 r)
 function islandH(I,x,z){
   const dx=x-I.x,dz=z-I.z,d2=dx*dx+dz*dz,lim=reach(I);
   if(d2>lim*lim) return -14;
-  const d=Math.sqrt(d2),a=Math.atan2(dz,dx);
+  const h=islandShape(I,x,z,Math.sqrt(d2),Math.atan2(dz,dx));
+  return I.bay?bayCut(I,x,z,h):h;
+}
+function islandShape(I,x,z,d,a){
   const wob=1+0.13*Math.sin(3*a+I.s)+0.08*Math.sin(5*a+I.s*2.3)+0.05*Math.sin(8*a-I.s);
   const s=1-d/(I.r*wob);
   if(I.shoal) return -14+smooth(0,0.6,s)*(10.8+0.6*Math.sin(x*0.07+I.s)*Math.sin(z*0.06-I.s)); // always stays under water
   if(s<0) return Math.max(-14,-2+s*30);
   const beach=-2+3.8*smooth(0,0.24,s);
   if(s<=0.2) return beach; // no hill here, so skip the costly noise
-  const n=0.55+0.9*fbm(x*0.025+I.s*7,z*0.025-I.s*3);
-  return beach+I.h*Math.pow(smooth(0.2,1,s),1.4)*n;
+  const n=fbm(x*0.025+I.s*7,z*0.025-I.s*3);
+  if(I.cone) return beach+I.h*Math.pow(smooth(0.2,1,s),1.15)*(0.88+0.24*n)-I.crater*smooth(0.84,0.95,s);
+  return beach+I.h*Math.pow(smooth(0.2,1,s),1.4)*(0.55+0.9*n);
+}
+// a flat-bottomed basin plus a channel out to sea, with steep walls, pressed into the island (only ever lowers it)
+function bayCut(I,x,z,h){
+  const b=I.bay,bx=x-I.x-b.x,bz=z-I.z-b.z,t=clamp(bx*b.dx+bz*b.dz,0,b.L);
+  const d=Math.min(Math.hypot(bx,bz)-b.r,Math.hypot(bx-b.dx*t,bz-b.dz*t)-b.w);
+  return Math.min(h,d<=0?b.y:lerp(b.y,h,smooth(0,13,d)));
 }
 const WORLD_R=940;
 // which islands can reach each 50-unit square, so terrainH stays cheap however many islands there are
@@ -395,18 +418,26 @@ function groundH(x,z){
   const vert=k=>{if(id[k]<0){id[k]=P.length/3;P.push(k%N*TCELL-HM_SIZE/2,hs[k],Math.floor(k/N)*TCELL-HM_SIZE/2);}return id[k];};
   for(let j=0;j<TSEG;j++)for(let i=0;i<TSEG;i++){const a=j*N+i,b=a+N,c=b+1,d=a+1;if(Math.max(hs[a],hs[b],hs[c],hs[d])>deep)ix.push(vert(a),vert(b),vert(d),vert(b),vert(c),vert(d));}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setIndex(ix);
-  const pos=g.attributes.position,col=new Float32Array(pos.count*3),c=new THREE.Color();
-  const grassA=new THREE.Color(0x63c63d),grassB=new THREE.Color(0x3e9e34),rock=new THREE.Color(0xa39580),sand=new THREE.Color(0xf7e4a8),wet=new THREE.Color(0xe0c587);
+  const pos=g.attributes.position,col=new Float32Array(pos.count*3),c=new THREE.Color(),c2=new THREE.Color();
+  // ground palettes: the default, and each region's `pal` on top of it (as THREE.Colors)
+  const PAL0={grassA:0x63c63d,grassB:0x3e9e34,rock:0xa39580,sand:0xf7e4a8,wet:0xe0c587,top:0xa39580};
+  const mkPal=p=>Object.fromEntries(Object.entries({...PAL0,...p}).map(([k,v])=>[k,new THREE.Color(v)])),pal0=mkPal({});
+  const themed=REGIONS.filter(r=>r.pal).map(r=>({r,pal:mkPal(r.pal)}));
+  const ground=(p,x,z,h,sl,sandTop,out)=>{
+    const home=p===pal0,hi=home?30:22; // home keeps its original look
+    if(h<-0.6){const t=clamp(-h/11,0,1);out.setRGB(lerp(.96,.42,t),lerp(.88,.6,t),lerp(.62,.6,t));if(!home&&h>-4)out.lerp(p.wet,(1+h/4)*.7);}
+    else if(h<0.7) out.copy(p.wet);
+    else if(h<sandTop) out.copy(p.sand);
+    else if(sl>0.8) out.copy(p.rock).lerp(p.top,clamp((h-hi)/14,0,1));
+    else {out.copy(p.grassA).lerp(p.grassB,clamp(fbm(x*.03,z*.03)*1.4-.3,0,1));if(h>hi)out.lerp(p.top,clamp((h-hi)/14,0,home?.7:1));}
+  };
   for(let i=0;i<pos.count;i++){
     const x=pos.getX(i),z=pos.getZ(i),h=terrainH(x,z);
     const sl=Math.hypot(terrainH(x+2,z)-h,terrainH(x,z+2)-h)/2;
     const n=hash2(Math.floor(x*.6),Math.floor(z*.6))*.1-.05;
     const sandTop=2.4+vnoise(x*.05,z*.05)*1.6;
-    if(h<-0.6){const t=clamp(-h/11,0,1);c.setRGB(lerp(.96,.42,t),lerp(.88,.6,t),lerp(.62,.6,t));}
-    else if(h<0.7) c.copy(wet);
-    else if(h<sandTop) c.copy(sand);
-    else if(sl>0.8) c.copy(rock);
-    else {c.copy(grassA).lerp(grassB,clamp(fbm(x*.03,z*.03)*1.4-.3,0,1));if(h>30)c.lerp(rock,clamp((h-30)/14,0,.7));}
+    ground(pal0,x,z,h,sl,sandTop,c);
+    for(const {r,pal} of themed){const w=regionK(r,x,z,60);if(w>0){ground(pal,x,z,h,sl,sandTop,c2);c.lerp(c2,w);}}
     c.multiplyScalar(1+n);col[i*3]=c.r;col[i*3+1]=c.g;col[i*3+2]=c.b;
   }
   g.setAttribute('color',new THREE.BufferAttribute(col,3));g.computeVertexNormals();
@@ -418,13 +449,18 @@ function groundH(x,z){
 /* =====================================================================
    Water
    ===================================================================== */
+// regional water tints: murky mangrove channels and the warm volcano lagoon. p: (x,z,r0,r1) fading out from r0 to r1, c: color multiplier, g: glow (stronger at night)
+const LAGOON=(()=>{const I=REG.mountain.land[0],b=I.bay;return {x:I.x+b.x,z:I.z+b.z,r:b.r};})();
+const TINTS=[{p:[REG.islets.x,REG.islets.z,120,220],c:[.62,.84,.46],g:[0,0,0]},{p:[LAGOON.x,LAGOON.z,LAGOON.r*.7,LAGOON.r+22],c:[.85,1.12,.8],g:[.05,.16,.1]}];
 const waterMat=new THREE.ShaderMaterial({
   transparent:true,fog:false,
   uniforms:{uTime:shared.uTime,uHeight:{value:hmTex},uDeep:{value:new THREE.Color()},uShallow:{value:new THREE.Color()},uSky:{value:new THREE.Color()},
-    uSunDir:{value:new THREE.Vector3(0,1,0)},uSunCol:{value:new THREE.Color()},uFog:{value:new THREE.Color()},uFogNear:{value:160},uFogFar:{value:900},uNight:{value:0}},
+    uSunDir:{value:new THREE.Vector3(0,1,0)},uSunCol:{value:new THREE.Color()},uFog:{value:new THREE.Color()},uFogNear:{value:160},uFogFar:{value:900},uNight:{value:0},
+    uTintP:{value:TINTS.map(t=>new THREE.Vector4(...t.p))},uTintC:{value:TINTS.map(t=>new THREE.Vector3(...t.c))},uTintG:{value:TINTS.map(t=>new THREE.Vector3(...t.g))}},
   vertexShader:`uniform float uTime;varying vec3 vWorld;varying float vDist;${WAVE_GLSL}
     void main(){vec4 wp=modelMatrix*vec4(position,1.0);wp.y+=wave(wp.xz,uTime);vWorld=wp.xyz;vec4 mv=viewMatrix*wp;vDist=-mv.z;gl_Position=projectionMatrix*mv;}`,
   fragmentShader:`uniform float uTime,uFogNear,uFogFar,uNight;uniform sampler2D uHeight;uniform vec3 uDeep,uShallow,uSky,uSunDir,uSunCol,uFog;
+    uniform vec4 uTintP[${TINTS.length}];uniform vec3 uTintC[${TINTS.length}],uTintG[${TINTS.length}];
     varying vec3 vWorld;varying float vDist;
     void main(){
       vec3 n=normalize(cross(dFdx(vWorld),dFdy(vWorld)));if(n.y<0.0)n=-n;
@@ -436,6 +472,7 @@ const waterMat=new THREE.ShaderMaterial({
       float pat=sin(p.x*1.7+uTime*0.8+sin(p.y*1.1+uTime*0.6)*1.5)*sin(p.y*1.9-uTime*0.7+sin(p.x*0.9-uTime*0.5)*1.5);
       col+=smoothstep(0.5,0.7,pat)*0.13*(1.0-uNight*0.6);
       col=mix(col,vec3(1.0),smoothstep(0.5,0.85,vWorld.y)*0.35);
+      for(int i=0;i<${TINTS.length};i++){float w=1.0-smoothstep(uTintP[i].z,uTintP[i].w,distance(vWorld.xz,uTintP[i].xy));col*=mix(vec3(1.0),uTintC[i],w);col+=uTintG[i]*w*(0.4+0.6*uNight);}
       float fb=h+0.35*sin(uTime*1.3+vWorld.x*0.05+vWorld.z*0.04);
       float foam=smoothstep(-1.5,-0.5,fb);
       float band=step(0.55,fract(fb*0.8-uTime*0.3))*smoothstep(-3.6,-1.4,fb);
@@ -553,6 +590,73 @@ function hut(B,GB,x,y,z,rot){
 }
 function bush(B,x,y,z){landObs.push({x,z,r:1.1});const g=pick([0x3aa83a,0x2f9440,0x56c24a]);for(let i=0;i<3;i++)B.add(ico(rand(.8,1.5)),g,M([x+rand(-1,1),y+.4,z+rand(-1,1)],[0,rand(0,3),0],[1,rand(.7,1),1]),{jitter:.15});}
 function rock(B,x,y,z,s){landObs.push({x,z,r:s*.9});B.add(new THREE.DodecahedronGeometry(s,0),pick([0x9a8f84,0x8a8378,0xa89d8e]),M([x,y,z],[rand(0,3),rand(0,3),rand(0,3)],[1,rand(.6,1),rand(.8,1.2)]),{jitter:.2});}
+// a cylinder from point a to point b (world or local, with an optional parent matrix)
+const _up=new THREE.Vector3(0,1,0);
+function seg(B,col,a,b,r0,r1=r0,base=null,opt){
+  const d=new THREE.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]),L=d.length(),m=new THREE.Matrix4().compose(new THREE.Vector3(...a),new THREE.Quaternion().setFromUnitVectors(_up,d.normalize()),new THREE.Vector3(1,1,1));
+  B.add(cyl(r1,r0,L,5),col,base?mul(base,m):m,opt);
+}
+// mangrove: arching stilt roots under a dark, lumpy canopy. y is the ground (in water: the surface, roots reach down into it)
+function mangrove(B,x,y,z,sc=1,wet=false){
+  (wet?obstacles:landObs).push(wet?{x,z,r:1.1*sc,top:6*sc}:{x,z,r:1.1*sc});
+  const base=M([x,y,z],[0,rand(0,TAU),0],sc),H=rand(4.5,6.5),bark=0x6b5436,root=0x59462d,lean=rand(-.4,.4);
+  const nr=5+Math.floor(rng()*3);for(let k=0;k<nr;k++){const a=k/nr*TAU+rand(-.3,.3),c=Math.cos(a),s=Math.sin(a),o=rand(1.6,2.4);
+    seg(B,root,[c*.2,1.9,s*.2],[c*o*.6,1.5,s*o*.6],.13,.11,base);seg(B,root,[c*o*.6,1.5,s*o*.6],[c*o,-1.6,s*o],.11,.09,base);}
+  seg(B,bark,[0,1.5,0],[lean,H,lean*.5],.3,.2,base);
+  const greens=[0x2f6e2e,0x3b7f35,0x27612c];
+  for(let k=0;k<4;k++){const a=rand(0,TAU),d=k?rand(1,2.2):0;B.add(ico(rand(1.6,2.4),0),greens[k%3],mul(base,M([lean+Math.cos(a)*d,H+rand(-.3,.9),lean*.5+Math.sin(a)*d],[rand(0,3),rand(0,3),0],[1,rand(.55,.75),1])),{jitter:.14});}
+}
+// tree fern: a thin shaggy trunk and a crown of arching fronds (they sway like the palms)
+function treeFern(B,x,y,z,sc=1){
+  landObs.push({x,z,r:.5*sc});const base=M([x,y-.2,z],[0,rand(0,TAU),0],sc*rand(.85,1.15)),H=rand(3.5,5.5);
+  for(let k=0;k<4;k++)B.add(cyl(.26,.3,H/4+.05,6),k%2?0x5a4230:0x6b4f36,mul(base,M([0,k*H/4,0],[rand(-.05,.05),0,rand(-.05,.05)])));
+  const greens=[0x5fbf3f,0x4aa83a,0x72cc4a],nf=9;
+  for(let k=0;k<nf;k++)B.add(FROND,greens[k%3],mul(base,M([0,H,0],[0,k/nf*TAU+rand(-.2,.2),rand(.2,.55)],[rand(.6,.8),rand(.5,.7),rand(.55,.75)])),{sway:x=>x/5.4,jitter:.12});
+}
+// flowering jungle tree: a leaning trunk, broad flat canopy dotted with blossoms, and vines hanging down
+function jungleTree(B,x,y,z,sc=1){
+  landObs.push({x,z,r:.8*sc});const base=M([x,y-.3,z],[0,rand(0,TAU),0],sc*rand(.85,1.15)),H=rand(7,9.5),lx=rand(.4,1.2);
+  seg(B,0x8a6a4a,[0,0,0],[lx,H,0],.5,.32,base);seg(B,0x8a6a4a,[lx*.7,H*.7,0],[lx+2.6,H+.6,1.2],.25,.15,base);seg(B,0x8a6a4a,[lx*.7,H*.75,0],[lx-2.2,H+.4,-1.4],.25,.15,base);
+  const greens=[0x3f9a3a,0x4fae3f,0x368a35],bloom=pick([0xff6fa8,0xff9a3a,0xffd23a,0xff5a7a]),tops=[];
+  for(let k=0;k<5;k++){const a=k/5*TAU+rand(-.3,.3),d=k?rand(1.8,3):0,p=[lx+Math.cos(a)*d,H+rand(.6,1.6),Math.sin(a)*d];tops.push(p);
+    B.add(ico(rand(2.2,3),0),greens[k%3],mul(base,M(p,[rand(0,3),rand(0,3),0],[1,rand(.45,.6),1])),{jitter:.12});}
+  for(let k=0;k<10;k++){const t=pick(tops),a=rand(0,TAU),d=rand(.8,2.4);B.add(ico(.32,0),k%3?bloom:0xffffff,mul(base,M([t[0]+Math.cos(a)*d,t[1]+rand(.4,1),t[2]+Math.sin(a)*d])),{jitter:.1});}
+  for(let k=0;k<4;k++){const t=pick(tops),a=rand(0,TAU),d=rand(1.5,2.8),vx=t[0]+Math.cos(a)*d,vz=t[2]+Math.sin(a)*d;seg(B,0x4a8a35,[vx,t[1]-.4,vz],[vx+rand(-.2,.2),t[1]-rand(3,5),vz+rand(-.2,.2)],.06,.05,base);}
+}
+const STONE=[0xb9b1a2,0xa9a294,0xc4bcab],MOSS=0x6f9a5a;
+// a broken stone column; fallen ones lie on their side in a couple of pieces
+function ruinColumn(B,x,y,z,h,fallen=false){
+  landObs.push({x,z,r:1});const st=pick(STONE),base=M([x,y,z],[0,rand(0,TAU),0]);
+  B.add(box(2,.5,2),st,mul(base,M([0,.05,0])));
+  if(fallen){let u=1;for(let k=0;k<2;k++){const l=rand(2,3.2);B.add(cyl(.6,.6,l,8),st,mul(base,M([u,.7,rand(-.3,.3)],[0,0,-Math.PI/2+rand(-.15,.15)])));u+=l+rand(.2,.6);}return;}
+  const n=Math.max(1,Math.round(h/1.6));for(let k=0;k<n;k++)B.add(cyl(.62,.66,1.58,8),k%2?st:pick(STONE),mul(base,M([rand(-.05,.05),.3+k*1.6,rand(-.05,.05)],[0,rand(0,1),rand(-.04,.04)])));
+  B.add(cyl(.66,.62,.35,8),MOSS,mul(base,M([0,.3+n*1.6,0])),{jitter:.2});
+}
+// stilt structures over shallow water: piles are obstacles the ski can slip between, decks let the camera know to stay below them
+const decks=[]; // {x,z,dx,dz,hl,hw,y}: an oriented rectangle, half-length along (dx,dz), half-width across, underside at y
+const DECK_Y=4.2;
+function pile(B,x,z,top=DECK_Y){B.add(cyl(.22,.26,top+5,5),0x6e4a2a,M([x,-5,z]));obstacles.push({x,z,r:.3,top});}
+function boardwalk(B,ax,az,bx,bz){
+  const dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz),ux=dx/L,uz=dz/L,rot=Math.atan2(ux,uz);
+  for(let d=0;d<L;d+=.9)B.add(box(3.2,.2,.8),(Math.round(d/.9)%2)?0xb58450:0x9c6e40,M([ax+ux*d,DECK_Y+.1,az+uz*d],[0,rot,rand(-.03,.03)]),{jitter:.15});
+  for(let d=2.5;d<L-1;d+=5)for(const s of [-1,1])pile(B,ax+ux*d+uz*s*1.9,az+uz*d-ux*s*1.9);
+  decks.push({x:(ax+bx)/2,z:(az+bz)/2,dx:ux,dz:uz,hl:L/2,hw:1.8,y:DECK_Y});
+}
+function stiltHouse(B,GB,x,z,rot,wall){
+  const base=M([x,0,z],[0,rot,0]),P2=2.6;
+  for(const [a,b] of [[-P2,-P2],[P2,-P2],[-P2,P2],[P2,P2]]){const p=new THREE.Vector3(a,0,b).applyMatrix4(base);pile(B,p.x,p.z);}
+  B.add(box(6.6,.35,6.6),0x9c6e40,mul(base,M([0,DECK_Y+.15,0])));
+  B.add(box(5,3,4.6),wall,mul(base,M([0,DECK_Y+1.8,-.5])),{jitter:.05});
+  B.add(box(5.2,.3,.25),0xffffff,mul(base,M([0,DECK_Y+.45,1.85])));
+  B.add(box(1,1.8,.1),0x6b3e1f,mul(base,M([0,DECK_Y+1.2,1.82])));
+  for(const s of [-1,1])GB.add(box(.8,.7,.1),0xffd98a,mul(base,M([s*1.6,DECK_Y+2.1,1.82])));
+  const roof=new THREE.ConeGeometry(4.6,2.8,4);roof.rotateY(Math.PI/4);B.add(roof,0xd9ad4f,mul(base,M([0,DECK_Y+4.7,-.5],[0,0,0],[1.05,1,1])),{jitter:.15});
+  // porch lantern and a little laundry line
+  B.add(cyl(.06,.06,2.2,4),0x333344,mul(base,M([2.9,DECK_Y+.3,2.9])));GB.add(ico(.25,1),0xffc96a,mul(base,M([2.9,DECK_Y+2.6,2.9])));
+  B.add(cyl(.05,.05,2,4),0x6e4a2a,mul(base,M([-2.9,DECK_Y+.3,2.9])));
+  for(let k=0;k<3;k++)B.add(box(.5,.6,.04),pick([0xff5a7a,0x2fb3ff,0xffd23a,0xffffff,0x3fdc7a]),mul(base,M([-2.9,DECK_Y+1.95,2.5-k*.8])),{jitter:0});
+  decks.push({x,z,dx:Math.sin(rot),dz:Math.cos(rot),hl:3.3,hw:3.3,y:DECK_Y});
+}
 function sandcastle(B,x,y,z){
   landObs.push({x,z,r:1.6});
   const S=0xe9cf8e,base=M([x,y,z],[0,rand(0,TAU),0]);
@@ -826,25 +930,167 @@ function walkFloor(x,z,y){
   return y>=d-.8?d:d-g<2.2?null:g;
 }
 
-// Plants and rocks for the outer regions (after everything seeded above). Each region is its own mesh, so it's skipped when off screen
+// Plants and rocks for the outer regions (after everything seeded above). Each region is its own mesh (B lit, G glowing), so it's skipped when off screen
+const SECRETS={}; // region name -> where its golden coconut hides {x,y,z}
+const nearLagoon=(x,z,m=0)=>Math.abs(x-LAGOON.x)<LAGOON.r+m&&z>LAGOON.z-LAGOON.r-m; // the lagoon and its channel out to sea
 for(const g of REGIONS){
-  const B=new Builder(),spots=[],spot=(I,k)=>{const a=rand(0,TAU),d=I.r*k,x=I.x+Math.cos(a)*d,z=I.z+Math.sin(a)*d;return [x,z,terrainH(x,z)];};
+  const B=g.B=new Builder(),spots=[],spot=(I,k)=>{const a=rand(0,TAU),d=I.r*k,x=I.x+Math.cos(a)*d,z=I.z+Math.sin(a)*d;return [x,z,terrainH(x,z)];};
+  g.G=new Builder();
   const put=(n,tries,I,f)=>{for(let k=0;k<tries&&n>0;k++)if(f(I))n--;};
+  const tree=g.name==='islets'?(x,y,z)=>mangrove(B,x,y,z,rand(.9,1.3)):g.name==='twins'?(x,y,z)=>{const r=rng();r<.35?treeFern(B,x,y,z):r<.65?jungleTree(B,x,y,z):palm(B,x,y,z,rand(.85,1.1));}:(x,y,z)=>palm(B,x,y,z,rand(.85,1.2));
+  const maxH=g.name==='mountain'?9:16;
   for(const I of g.land){
     put(Math.min(26,Math.round(2+I.r*I.r/260)),300,I,()=>{const [x,z,h]=spot(I,Math.sqrt(rng()));
-      if(h<1.3||h>16||h>3.4&&rng()>.3||Math.hypot(terrainH(x+2,z)-h,terrainH(x,z+2)-h)>1.2||spots.some(p=>Math.hypot(p[0]-x,p[1]-z)<6.5))return false;
-      spots.push([x,z]);palm(B,x,groundH(x,z),z,rand(.85,1.2));return true;});
+      if(h<1.3||h>maxH||h>3.4&&rng()>.3||Math.hypot(terrainH(x+2,z)-h,terrainH(x,z+2)-h)>1.2||spots.some(p=>Math.hypot(p[0]-x,p[1]-z)<6.5))return false;
+      spots.push([x,z]);tree(x,groundH(x,z),z);return true;});
     put(Math.round(I.r*I.r/400),300,I,()=>{const [x,z,h]=spot(I,Math.sqrt(rng())*.8);if(h<3.5||h>32||spots.some(p=>Math.hypot(p[0]-x,p[1]-z)<3))return false;bush(B,x,groundH(x,z),z);return true;});
     put(Math.round(1+I.r/22),200,I,()=>{const [x,z,h]=spot(I,rand(.7,1.1));if(h<-.2||h>1.6||spots.some(p=>Math.hypot(p[0]-x,p[1]-z)<3))return false;rock(B,x,h,z,rand(.6,1.5));return true;});
   }
-  put(g.rocks,600,null,()=>{const [x,z,h]=spot(pick(g.land),rand(1,1.35));if(h>-1.5||h<-7)return false;
+  put(g.rocks,600,null,()=>{const [x,z,h]=spot(pick(g.land),rand(1,1.35));if(h>-1.5||h<-7||nearLagoon(x,z,30))return false;
     const s=rand(1.6,3.6);rock(B,x,h+s*.6,z,s);if(rng()<.4)rock(B,x+rand(-2,2),h+s*1.4,z+rand(-2,2),s*.6);obstacles.push({x,z,r:s*.9,top:h+s*2});return true;});
-  scene.add(B.mesh(propMat));
 }
+
+/* ---- Regional landmarks and secrets ---- */
+// Mangrove Maze: mangroves wading along every shore, a giant banyan in the middle, and a coconut tucked into the shallow strait up north
+{
+  const g=REG.islets,B=g.B,fringe=[];
+  SECRETS.islets={x:704,y:1.7,z:209};
+  for(const I of g.land)for(let k=0,n=0;k<60&&n<Math.ceil(I.r/3);k++){
+    const a=rand(0,TAU),d=I.r*rand(.9,1.3),x=I.x+Math.cos(a)*d,z=I.z+Math.sin(a)*d,h=terrainH(x,z);
+    if(h>-.6||h<-1.8||fringe.some(p=>Math.hypot(p[0]-x,p[1]-z)<6)||Math.hypot(x-SECRETS.islets.x,z-SECRETS.islets.z)<9)continue;
+    fringe.push([x,z]);mangrove(B,x,0,z,rand(.8,1.1),true);n++;}
+  // the banyan: a knot of trunks, long limbs, a wide canopy and roots dropping from the branches
+  const I=g.land[0],bx=I.x,bz=I.z,by=groundH(bx,bz)-.4,bark=0x7a6046,root=0x6a5238;g.mark={x:bx,z:bz,y:by};landObs.push({x:bx,z:bz,r:5});
+  for(let k=0;k<6;k++){const a=k/6*TAU,r=k?2.2:0;seg(B,bark,[bx+Math.cos(a)*r,by-1,bz+Math.sin(a)*r],[bx+Math.cos(a)*r*.4,by+26,bz+Math.sin(a)*r*.4],k?1.2:1.9,k?.8:1.3);}
+  const greens=[0x2f7a34,0x3b8a3a,0x286a2e,0x46963f];
+  for(let k=0;k<9;k++){const a=k/9*TAU+rand(-.2,.2),L=rand(14,21),ex=bx+Math.cos(a)*L,ez=bz+Math.sin(a)*L,ey=by+rand(27,31);
+    seg(B,bark,[bx,by+22,bz],[ex,ey,ez],.9,.45);
+    for(let j=0;j<3;j++){const t=rand(.35,1),rx=lerp(bx,ex,t),rz=lerp(bz,ez,t),gy=groundH(rx,rz);if(gy<.3)continue;seg(B,root,[rx,lerp(by+22,ey,t),rz],[rx+rand(-.5,.5),gy-.3,rz+rand(-.5,.5)],.14,.2);landObs.push({x:rx,z:rz,r:.4});}
+    for(let j=0;j<2;j++)B.add(ico(rand(5,7.5),1),greens[(k+j)%4],M([ex+rand(-3,3),ey+rand(1,3),ez+rand(-3,3)],[rand(0,3),rand(0,3),0],[1,rand(.45,.6),1]),{jitter:.12});}
+  for(let k=0;k<5;k++){const a=rand(0,TAU),d=rand(0,7);B.add(ico(rand(7,9),1),greens[k%4],M([bx+Math.cos(a)*d,by+rand(31,35),bz+Math.sin(a)*d],[rand(0,3),rand(0,3),0],[1,rand(.45,.55),1]),{jitter:.12});}
+  // a little lantern hung over the secret strait, so it's not invisible at night
+  const S=SECRETS.islets;g.G.add(ico(.3,1),0xbfff7a,M([S.x-3.5,4.2,S.z+1.5]));
+}
+// Ember Peak: lava glowing in the crater, geysers in the warm lagoon. The coconut floats high over the middle vent, only a geyser gets you there
+{
+  const g=REG.mountain,B=g.B,G=g.G,I=g.land[0],cy=terrainH(I.x,I.z);g.mark={x:I.x,z:I.z,y:cy};
+  G.add(new THREE.CylinderGeometry(13,13,.4,14),(cx,c,cz)=>hash2(Math.round(cx*.5),Math.round(cz*.5))>.6?0xffe04a:0xff6a1a,M([I.x,cy+.9,I.z]),{jitter:.25});
+  for(let k=0;k<7;k++){const a=rand(0,TAU),d=rand(3,9);G.add(ico(rand(1,2),0),0xffb020,M([I.x+Math.cos(a)*d,cy+1,I.z+Math.sin(a)*d],[0,0,0],[1,.3,1]));}
+  // a lava flow spilling over the north rim and down the slope
+  for(let d=12,w=2.4;d<62;d+=1.6,w=Math.max(.9,w-.05)){const a=-Math.PI/2+Math.sin(d*.15)*.12,x=I.x+Math.cos(a)*d,z=I.z+Math.sin(a)*d,y=terrainH(x,z);
+    G.add(box(w,.3,2),d%5<1.6?0xffd23a:0xff5a1a,M([x,y+.1,z],[Math.atan2(terrainH(x,z-1)-terrainH(x,z+1),2),0,0]),{jitter:.2});}
+  // dark basalt boulders round the lagoon rim and a few steaming vents (rings of stones the ski can ride over)
+  g.vents=[[0,-4,1],[-13,-12,.8],[12,-13,.8],[-5,12,.7]].map(([dx,dz,s])=>({x:LAGOON.x+dx,z:LAGOON.z+dz,s}));
+  for(const v of g.vents)for(let k=0;k<7;k++){const a=k/7*TAU;B.add(new THREE.DodecahedronGeometry(.9*v.s,0),pick([0x3b3434,0x4a403c,0x2e2a2a]),M([v.x+Math.cos(a)*2.8*v.s,-.5,v.z+Math.sin(a)*2.8*v.s],[rand(0,3),rand(0,3),0],[1,.6,1]),{jitter:.15});}
+  for(let k=0,n=0;k<200&&n<22;k++){const a=rand(0,TAU),d=LAGOON.r+rand(4,14),x=LAGOON.x+Math.cos(a)*d,z=LAGOON.z+Math.sin(a)*d,h=terrainH(x,z);
+    if(h<.5||h>14)continue;B.add(new THREE.DodecahedronGeometry(rand(1,2.2),0),pick([0x3b3434,0x4a403c,0x2e2a2a]),M([x,h,z],[rand(0,3),rand(0,3),rand(0,3)]),{jitter:.2});landObs.push({x,z,r:1.6});n++;}
+  SECRETS.mountain={x:g.vents[0].x,y:15,z:g.vents[0].z};
+}
+// Stilt Village: houses on piles in the sandbar lagoon, boardwalks to a lookout in the middle flying a giant kite. The coconut hides under a boardwalk
+{
+  const g=REG.sandbars,B=g.B,G=g.G,V={x:-765,z:-62},walls=[0xff8a9a,0x7fd6ff,0xfff07a,0xb9f58a,0xffb870,0xd7a8ff,0xffffff];
+  g.mark={x:V.x,z:V.z,y:0};
+  // lookout: four tall legs, a platform, a little roof
+  for(const [a,b] of [[-1.8,-1.8],[1.8,-1.8],[-1.8,1.8],[1.8,1.8]]){B.add(cyl(.28,.34,21,5),0x6e4a2a,M([V.x+a,-5,V.z+b]));}
+  obstacles.push({x:V.x,z:V.z,r:2.4,top:16}); // one solid post, so the ski can't wedge itself between the legs
+  for(let k=0;k<3;k++)B.add(box(4,.18,.18),0x8a5a2e,M([V.x,3+k*4,V.z],[0,k*.9,0]));
+  B.add(box(5.6,.35,5.6),0x9c6e40,M([V.x,16,V.z]));B.add(box(5.6,1,.15),0xffffff,M([V.x,16.6,V.z+2.75]));B.add(box(5.6,1,.15),0xffffff,M([V.x,16.6,V.z-2.75]));
+  const rf=new THREE.ConeGeometry(4.2,2.4,4);rf.rotateY(Math.PI/4);B.add(rf,0xff5a7a,M([V.x,19.6,V.z]));for(const [a,b] of [[-2.5,-2.5],[2.5,-2.5],[-2.5,2.5],[2.5,2.5]])B.add(cyl(.1,.1,2.4,4),0x6e4a2a,M([V.x+a,16.2,V.z+b]));
+  G.add(ico(.35,1),0xffc96a,M([V.x,18.2,V.z]));
+  decks.push({x:V.x,z:V.z,dx:0,dz:1,hl:2.8,hw:2.8,y:15.8});
+  g.houses=[];
+  for(let k=0;k<7;k++){const a=k/7*TAU+.3,R=19,x=V.x+Math.cos(a)*R,z=V.z+Math.sin(a)*R;
+    if(terrainH(x,z)>-1.6||terrainH(lerp(x,V.x,.5),lerp(z,V.z,.5))>-1.6)continue;
+    const rot=Math.atan2(V.x-x,V.z-z);stiltHouse(B,G,x,z,rot,walls[k]);g.houses.push({x,z});
+    boardwalk(B,V.x+(x-V.x)*3.2/R,V.z+(z-V.z)*3.2/R,V.x+(x-V.x)*(R-3.4)/R,V.z+(z-V.z)*(R-3.4)/R);}
+  // a long boardwalk out to the sand
+  boardwalk(B,V.x+3.2,V.z,-744,-60);
+  // a couple of moored rowboats
+  for(const [x,z,r] of [[-752,-44,.4],[-778,-86,2]]){const m=M([x,0.15,z],[0,r,0]);B.add(box(1.5,.6,3.6),0x2b6fd6,m);B.add(box(1.2,.1,3.2),0xb07a45,mul(m,M([0,.32,0])));B.add(box(1.5,.12,.3),0xffffff,mul(m,M([0,.3,0])));obstacles.push({x,z,r:1.6,top:2});}
+  const h=g.houses[2],m=.5;SECRETS.sandbars={x:lerp(V.x,h.x,m),y:1.7,z:lerp(V.z,h.z,m)};
+}
+// Misty Ruins: a broken tower on the summit carrying a glowing crystal, a walled temple with the coconut on its altar, columns, and a sea arch
+{
+  const g=REG.twins,B=g.B,I=g.land[0];let best=[I.x,I.z,-99];
+  for(let x=I.x-40;x<I.x+40;x+=3)for(let z=I.z-40;z<I.z+40;z+=3){const h=terrainH(x,z);if(h>best[2])best=[x,z,h];}
+  const [tx,tz]=best,ty=groundH(tx,tz)-.5;landObs.push({x:tx,z:tz,r:4.4});
+  for(let k=0;k<9;k++){const r=3.6-k*.12;B.add(cyl(r-.05,r,2.6,8),k%3===2?MOSS:pick(STONE),M([tx,ty+k*2.6,tz],[0,k*.3,0]),{jitter:.12});}
+  // broken crown: uneven merlons
+  for(let k=0;k<8;k++){const a=k/8*TAU;if(k===3||k===6)continue;B.add(box(1.4,rand(1,2.6),1),pick(STONE),M([tx+Math.cos(a)*2.6,ty+23.4,tz+Math.sin(a)*2.6],[0,-a,0]));}
+  for(let k=0;k<4;k++){const a=k/4*TAU+.4;B.add(box(.35,4.5,.35),pick(STONE),M([tx+Math.cos(a)*1.6,ty+25.5,tz+Math.sin(a)*1.6]));}
+  g.mark={x:tx,z:tz,y:ty+27.5};
+  // temple: a walled court downhill toward home, open on the south side
+  const cx=tx+2,cz=tz-24,hw=8,seg2=1.6;
+  for(const [ax,az,bx,bz] of [[-hw,-hw,hw,-hw],[-hw,-hw,-hw,hw],[hw,-hw,hw,hw],[-hw,hw,-2.2,hw],[2.2,hw,hw,hw]].map(w=>w.map((v,i)=>v+(i%2?cz:cx))))
+    for(let d=0,L=Math.hypot(bx-ax,bz-az);d<=L;d+=seg2){const x=lerp(ax,bx,d/L),z=lerp(az,bz,d/L),y=groundH(x,z),ht=rand(1.2,3.4)*(hash2(x,z)>.15?1:.3);
+      B.add(box(seg2+.1,ht,1.1),pick(STONE),M([x,y+ht/2-.3,z],[0,Math.atan2(bx-ax,bz-az),rand(-.03,.03)]),{jitter:.1});if(ht>2.4)B.add(box(seg2+.1,.2,1.15),MOSS,M([x,y+ht-.2,z],[0,Math.atan2(bx-ax,bz-az),0]),{jitter:.2});
+      landObs.push({x,z,r:.9});}
+  for(const s of [-1,1])ruinColumn(B,cx+s*3.2,groundH(cx+s*3.2,cz+hw+1.5),cz+hw+1.5,6);
+  const ay=groundH(cx,cz);B.add(box(3,1,2),pick(STONE),M([cx,ay+.3,cz-1]));B.add(box(2.2,.3,1.4),MOSS,M([cx,ay+.9,cz-1]));landObs.push({x:cx,z:cz-1,r:1.5});
+  SECRETS.twins={x:cx,y:ay+2.3,z:cz-1};
+  // columns scattered over the islands, a few fallen
+  for(let k=0,n=0;k<400&&n<26;k++){const J=pick(g.land),a=rand(0,TAU),d=J.r*Math.sqrt(rng())*.85,x=J.x+Math.cos(a)*d,z=J.z+Math.sin(a)*d,h=terrainH(x,z);
+    if(h<1.5||h>18||Math.hypot(x-cx,z-cz)<15||Math.hypot(x-tx,z-tz)<8||landObs.some(o=>Math.hypot(o.x-x,o.z-z)<o.r+1.5))continue;ruinColumn(B,x,groundH(x,z),z,rand(2,7),rng()<.3);n++;}
+  // a lone sea arch on the way in
+  arch(-222,603,.3,-.95,11,2.2);
+}
+for(const g of REGIONS){scene.add(g.B.mesh(propMat));if(!g.G.empty)scene.add(g.G.mesh(glowMat));}
 
 /* finalize static meshes */
 const props=P_B.mesh(propMat);scene.add(props);
 const glows=G_B.mesh(glowMat);scene.add(glows);
+
+/* ---- regional moving parts: golden coconuts, volcano smoke, geysers, the kite, fireflies, the ruin crystal ---- */
+// golden coconuts: one secret per region, saved as `coco.<region>` in secrets
+const cocoGeo=(()=>{const B=new Builder();B.add(new THREE.SphereGeometry(1,8,6),(cx,cy)=>cy>.55?0xfff3a0:0xffc21a,M([0,0,0],[0,0,0],[.95,1.1,.95]),{jitter:.1});
+  B.add(cyl(.08,.12,.5,4),0x8a5a1e,M([0,1,0]));for(let k=0;k<3;k++)B.add(new THREE.CircleGeometry(.13,6),0x5a3a10,M([Math.cos(k*2.1)*.32,.78,Math.sin(k*2.1)*.32+.08],[-.9,k*2.1,0]));return B.geometry();})();
+const cocoMat=new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true,emissive:0x5a3c00});
+const cocos=Object.entries(SECRETS).map(([name,{x,y,z}])=>{const id='coco.'+name,got=SAVED.secrets.includes(id),m=new THREE.Mesh(cocoGeo,cocoMat);
+  m.position.set(x,y,z);m.visible=!got;scene.add(m);const halo=new THREE.Sprite(haloMat);halo.scale.setScalar(5);halo.renderOrder=4;m.add(halo);
+  return {id,name,title:REG[name].title,m,x,y,z,got,anim:0,ph:rand(0,TAU)};});
+// volcano smoke: puffs that rise from the crater, drift downwind and fade, then start again
+const smoke=[];
+{const {x,z,y}=REG.mountain.mark;for(let i=0;i<16;i++){const m=new THREE.Mesh(ico(1,1),new THREE.MeshLambertMaterial({color:0x8a8480,emissive:0x2a2220,flatShading:true,transparent:true,depthWrite:false}));
+  m.rotation.set(rand(0,3),rand(0,3),0);scene.add(m);smoke.push({m,k:i/16,x,z,y,s:rand(.8,1.2)});}}
+// geysers in the warm lagoon: bubbling all the time, erupting now and then, and right away when the ski rides onto one
+const geysers=REG.mountain.vents.map((v,i)=>({...v,t:3+i*2.3,blow:0,cd:0}));
+const GEYSER_R=2.6,GEYSER_VY=26;
+// the kite over Stilt Village, on a string from the lookout
+const kite={g:new THREE.Group(),x:REG.sandbars.mark.x,z:REG.sandbars.mark.z,line:null};
+{
+  const B=new Builder(),q=[[0,5,0],[3.2,0,0],[0,-7,0],[-3.2,0,0]],C=[0xff4f6a,0xffd23a,0x2fb3ff,0x3fdc7a];
+  for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)%4],g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,...a,...b],3));B.add(g,C[k],null,{jitter:0});}
+  B.add(box(.15,12,.15),0x6e4a2a,M([0,-1,.1]));B.add(box(6.4,.15,.15),0x6e4a2a,M([0,0,.1]));
+  for(let k=0;k<7;k++)B.add(box(1.4,.5,.1),C[k%4],M([0,-8.5-k*2.2,0],[0,0,k%2?.5:-.5]),{jitter:0});
+  B.add(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute([0,-7,0, .1,-7,0, 0,-24,0],3)),0xffffff,null,{jitter:0});
+  const m=B.mesh(dynMat);kite.g.add(m);kite.g.rotation.order='YXZ';scene.add(kite.g);
+  const lg=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(3*13),3));
+  kite.line=new THREE.Line(lg,new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.7}));kite.line.frustumCulled=false;scene.add(kite.line);
+}
+// fireflies drifting through the mangroves: invisible by day, glowing at night (driven by applyTOD)
+const fireflyMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,fog:false,uniforms:{uTime:shared.uTime,uAlpha:{value:0},uScale:pMat.uniforms.uScale},
+  vertexShader:`attribute float aPh;uniform float uTime,uScale;varying float vA;
+    void main(){vec3 p=position+vec3(sin(uTime*.5+aPh*7.0)*2.0,sin(uTime*.9+aPh*5.0)*.8,cos(uTime*.4+aPh*3.0)*2.0);vec4 mv=modelViewMatrix*vec4(p,1.0);gl_Position=projectionMatrix*mv;
+      vA=.5+.5*sin(uTime*2.6+aPh*40.0);gl_PointSize=max(2.0,uScale*300.0/max(-mv.z,.1));}`,
+  fragmentShader:`uniform float uAlpha;varying float vA;void main(){vec2 d=gl_PointCoord-.5;float a=smoothstep(.5,.1,length(d));gl_FragColor=vec4(vec3(.85,1.0,.45)*a*vA*uAlpha,1.0);}`});
+{
+  const g=REG.islets,P=[],ph=[];for(let k=0;k<260;k++){const a=rand(0,TAU),d=Math.sqrt(rng())*150,x=g.x+Math.cos(a)*d,z=g.z+Math.sin(a)*d;P.push(x,Math.max(0,terrainH(x,z))+rand(1.2,9),z);ph.push(rng());}
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(P,3));geo.setAttribute('aPh',new THREE.Float32BufferAttribute(ph,1));
+  const pts=new THREE.Points(geo,fireflyMat);pts.renderOrder=4;scene.add(pts);
+}
+// a warm glow hanging over the crater, much stronger at night
+const emberGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0xff7a2a,transparent:true,opacity:.2,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));
+{const {x,y,z}=REG.mountain.mark;emberGlow.position.set(x,y+10,z);emberGlow.scale.setScalar(70);scene.add(emberGlow);}
+// the ruin crystal shines through the mist (no fog), with a big soft halo and a beam up into the sky at night
+const crystal={};
+{
+  const {x,y,z}=REG.twins.mark,mat=new THREE.MeshBasicMaterial({color:0x8ff8ff,fog:false});
+  crystal.m=new THREE.Mesh(new THREE.OctahedronGeometry(1.8,0),mat);crystal.m.scale.set(1,1.7,1);crystal.m.position.set(x,y,z);scene.add(crystal.m);
+  crystal.halo=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0x7ff0ff,transparent:true,opacity:.5,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));crystal.halo.scale.setScalar(16);crystal.m.add(crystal.halo);
+  const bg=new THREE.CylinderGeometry(1.2,2.6,160,10,1,true);bg.translate(0,80,0);
+  crystal.beam=new THREE.Mesh(bg,new THREE.MeshBasicMaterial({color:0x9ff8ff,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:false}));
+  crystal.beam.position.set(x,y,z);scene.add(crystal.beam);crystal.y=y;
+}
 
 /* =====================================================================
    Player: jet ski + rider
@@ -904,12 +1150,12 @@ shadow.renderOrder=2;scene.add(shadow);
    Time of day
    ===================================================================== */
 const TODS=[
-  {name:'Sunny Noon',top:0x2c86ff,hor:0xc4ecff,fog:0xc4ecff,sunCol:0xfff4d6,sunI:2.2,hemiS:0xd8f0ff,hemiG:0xf0d9a0,hemiI:1.75,deep:0x0b63c9,shallow:0x2ee6d6,sky:0xa6dcff,sunDir:[.35,.72,-.6],cloud:0xffffff,mount:0x8db6d6,night:0,near:160,far:900},
-  {name:'Golden Hour',top:0x3a4fa0,hor:0xffb070,fog:0xf7b98a,sunCol:0xffa860,sunI:2.0,hemiS:0xffc9a0,hemiG:0x8a6a8a,hemiI:1.45,deep:0x2558a8,shallow:0x5ad0c4,sky:0xffc79a,sunDir:[.2,.14,-.97],cloud:0xffcfa8,mount:0x9a7aa8,night:.2,near:140,far:850},
-  {name:'Starry Night',top:0x040a24,hor:0x1c3062,fog:0x16264f,sunCol:0xc8d8ff,sunI:.8,hemiS:0x6a88c8,hemiG:0x2a3458,hemiI:1.5,deep:0x0a2a5a,shallow:0x177a8a,sky:0x3a5490,sunDir:[-.3,.5,-.8],cloud:0x4a5a88,mount:0x1a2a55,night:1,near:110,far:700},
+  {name:'Sunny Noon',top:0x2c86ff,hor:0xc4ecff,fog:0xc4ecff,sunCol:0xfff4d6,sunI:2.2,hemiS:0xd8f0ff,hemiG:0xf0d9a0,hemiI:1.75,deep:0x0b63c9,shallow:0x2ee6d6,sky:0xa6dcff,sunDir:[.35,.72,-.6],cloud:0xffffff,mount:0x8db6d6,night:0,near:160,far:900,mist:0xe3d8b8,swamp:0xbcd9a4,ash:0xd6c6b6},
+  {name:'Golden Hour',top:0x3a4fa0,hor:0xffb070,fog:0xf7b98a,sunCol:0xffa860,sunI:2.0,hemiS:0xffc9a0,hemiG:0x8a6a8a,hemiI:1.45,deep:0x2558a8,shallow:0x5ad0c4,sky:0xffc79a,sunDir:[.2,.14,-.97],cloud:0xffcfa8,mount:0x9a7aa8,night:.2,near:140,far:850,mist:0xe6b48c,swamp:0xd4b887,ash:0xe09a78},
+  {name:'Starry Night',top:0x040a24,hor:0x1c3062,fog:0x16264f,sunCol:0xc8d8ff,sunI:.8,hemiS:0x6a88c8,hemiG:0x2a3458,hemiI:1.5,deep:0x0a2a5a,shallow:0x177a8a,sky:0x3a5490,sunDir:[-.3,.5,-.8],cloud:0x4a5a88,mount:0x1a2a55,night:1,near:110,far:700,mist:0x2e3048,swamp:0x18343a,ash:0x3a2834},
 ];
-const cur={};const _starHot=new THREE.Color(1,.8,.3);
-const TOD_COLORS=new Set(['top','hor','fog','sunCol','hemiS','hemiG','deep','shallow','sky','cloud','mount']); // the preset fields that are hex colors; other numbers stay plain numbers
+const cur={};const _starHot=new THREE.Color(1,.8,.3),fogC=new THREE.Color();
+const TOD_COLORS=new Set(['top','hor','fog','sunCol','hemiS','hemiG','deep','shallow','sky','cloud','mount','mist','swamp','ash']); // mist/swamp/ash: regional fog (REGIONS[].fog) // the preset fields that are hex colors; other numbers stay plain numbers
 function todSnapshot(src){const o={};for(const k in src){const v=src[k];o[k]=TOD_COLORS.has(k)?new THREE.Color(v):Array.isArray(v)?new THREE.Vector3(...v).normalize():v;}return o;}
 let todIdx=0,todFrom=todSnapshot(TODS[0]),todTo=todFrom,todT=1;
 Object.assign(cur,todSnapshot(TODS[0]));
@@ -917,16 +1163,21 @@ function setTOD(i){todIdx=i;todFrom={};for(const k in cur)todFrom[k]=cur[k]?.clo
 function applyTOD(dt){
   if(todT<1){todT=Math.min(1,todT+dt/2.2);const e=todT*todT*(3-2*todT);
     for(const k in todTo){const a=todFrom[k],b=todTo[k];if(b?.isColor)cur[k].copy(a).lerp(b,e);else if(b?.isVector3)cur[k].copy(a).lerp(b,e).normalize();else if(typeof b==='number')cur[k]=lerp(a,b,e);}}
-  skyMat.uniforms.top.value.copy(cur.top);skyMat.uniforms.hor.value.copy(cur.hor);skyMat.uniforms.sunDir.value.copy(cur.sunDir);skyMat.uniforms.sunCol.value.copy(cur.sunCol);skyMat.uniforms.night.value=cur.night;
-  scene.fog.color.copy(cur.fog);scene.fog.near=cur.near;scene.fog.far=cur.far;
+  // regional fog: blend from the preset toward the region's own fog color and distance as the camera goes in (the sky hazes over too)
+  let near=cur.near,far=cur.far,haze=0;fogC.copy(cur.fog);
+  for(const g of REGIONS){if(!g.fog)continue;const k=regionK(g,camera.position.x,camera.position.z);if(k<=0)continue;
+    fogC.lerp(cur[g.fog.col],k);near=lerp(near,g.fog.near,k);far=lerp(far,g.fog.far,k);haze=Math.max(haze,k*smooth(900,150,g.fog.far));}
+  skyMat.uniforms.top.value.copy(cur.top).lerp(fogC,haze*.8);skyMat.uniforms.hor.value.copy(cur.hor).lerp(fogC,haze);skyMat.uniforms.sunDir.value.copy(cur.sunDir);skyMat.uniforms.sunCol.value.copy(cur.sunCol).multiplyScalar(1-haze*.7);skyMat.uniforms.night.value=cur.night*(1-haze*.8);
+  scene.fog.color.copy(fogC);scene.fog.near=near;scene.fog.far=far;
   hemi.color.copy(cur.hemiS);hemi.groundColor.copy(cur.hemiG);hemi.intensity=cur.hemiI;
   sun.color.copy(cur.sunCol);sun.intensity=cur.sunI;
   const u=waterMat.uniforms;u.uDeep.value.copy(cur.deep);u.uShallow.value.copy(cur.shallow);u.uSky.value.copy(cur.sky);u.uSunDir.value.copy(cur.sunDir);
-  u.uSunCol.value.copy(cur.sunCol);u.uFog.value.copy(cur.fog);u.uFogNear.value=cur.near;u.uFogFar.value=cur.far;u.uNight.value=cur.night;
+  u.uSunCol.value.copy(cur.sunCol);u.uFog.value.copy(fogC);u.uFogNear.value=near;u.uFogFar.value=far;u.uNight.value=cur.night;
   cloudMat.color.copy(cur.cloud);cloudMat.emissive.copy(cur.cloud).multiplyScalar(.5);
-  mountMat.color.copy(cur.fog).lerp(cur.mount,.55);
-  farSea.material.color.copy(cur.fog).lerp(cur.deep,.35);
+  mountMat.color.copy(fogC).lerp(cur.mount,.55*(1-haze));cloudMat.color.lerp(fogC,haze);
+  farSea.material.color.copy(fogC).lerp(cur.deep,.35*(1-haze));
   beamPivot.userData.mat.opacity=.28*cur.night;
+  fireflyMat.uniforms.uAlpha.value=smooth(.15,.9,cur.night);crystal.beam.material.opacity=.16*cur.night;emberGlow.material.opacity=.15+.55*cur.night;crystal.halo.material.opacity=.35+.5*cur.night;
   const glow=Math.sqrt(clamp(cur.night,0,1));haloMat.opacity=glow*.85;starReflMat.opacity=glow*.45;haloMat.visible=starReflMat.visible=glow>.01;
   starMat.emissive.setRGB(.55,.33,0).lerp(_starHot,glow*.8);
 }
@@ -1064,6 +1315,8 @@ const sfx={
     g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(.3,t0+.02);g.gain.exponentialRampToValueAtTime(.0001,t0+.24);f.connect(g);g.connect(sfxBus);
     for(const fr of [233,247]){const o=AC.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(fr*1.08,t0);o.frequency.exponentialRampToValueAtTime(fr*.9,t0+.22);o.connect(f);o.start(t0);o.stop(t0+.26);}}},
   firework(){if(!AC)return;const t=AC.currentTime;noiseHit(t,.35,.3,'lowpass',900,sfxBus);for(let i=0;i<8;i++)noiseHit(t+.15+Math.random()*.5,.04,.08,'highpass',5000,sfxBus);},
+  geyser(v=1){if(!AC)return;const t=AC.currentTime;noiseHit(t,.5,.3*v,'lowpass',160,sfxBus);const f=noiseHit(t+.05,1.5,.2*v,'bandpass',500,sfxBus,.7);f.frequency.setValueAtTime(400,t);f.frequency.exponentialRampToValueAtTime(2600,t+1.2);},
+  coco(){if(!AC)return;const t=AC.currentTime;[72,79,84,88,91,96].forEach((m,i)=>{steel(m,t+i*.08,.26);tone(mtof(m+12),t+i*.08+.04,.5,'sine',.05,sfxBus);});noiseHit(t,1.2,.06,'highpass',6000,sfxBus);},
   step(){if(!AC)return;noiseHit(AC.currentTime,.07,.07,'lowpass',900,sfxBus);},
   blip(){if(!AC)return;tone(880,AC.currentTime,.08,'square',.05,sfxBus);},
   dolphin(){if(!AC)return;const t=AC.currentTime;for(let i=0;i<5;i++){const o=AC.createOscillator();o.type='sine';const g=AC.createGain();o.frequency.setValueAtTime(2400+i*200,t+i*.06);o.frequency.exponentialRampToValueAtTime(3600,t+i*.06+.05);g.gain.setValueAtTime(.025,t+i*.06);g.gain.exponentialRampToValueAtTime(.0001,t+i*.06+.06);o.connect(g);g.connect(sfxBus);o.start(t+i*.06);o.stop(t+i*.06+.08);}}
@@ -1141,7 +1394,7 @@ function saveText(){
   const known=new Set(stars.map(s=>s.id)); // IDs and fields this version doesn't know are passed through untouched
   return JSON.stringify({...SAVED.raw,v:Math.max(SAVE_V,Number(SAVED.raw.v)||0),best:race.best,score,goals,
     stars:[...stars.filter(s=>s.got).map(s=>s.id),...SAVED.stars.filter(id=>!known.has(id))],
-    secrets:[...SAVED.secrets.filter(s=>s!=='duck'),...(duckUnlocked?['duck']:[])],
+    secrets:[...SAVED.secrets.filter(s=>s!=='duck'&&!cocos.some(c=>c.id===s)),...(duckUnlocked?['duck']:[]),...cocos.filter(c=>c.got).map(c=>c.id)],
     settings:{...obj(SAVED.raw.settings),cam:camIdx,res:resIdx,music:musicOn,muted}});
 }
 const oldSave=readKey(OLD_BEST)!==null||readKey(OLD_DUCK)!==null;
@@ -1165,6 +1418,9 @@ $('resetDlg').addEventListener('close',()=>$('resetBtn').blur()); // so Enter st
 
 /* ---------- HUD ---------- */
 if(goals)$('goalWrap').classList.add('on');
+// golden coconuts stay hidden from the HUD until the first one is found
+function updateCocoHUD(pop){const n=cocos.filter(c=>c.got).length;$('cocoEl').textContent=`${n}/${cocos.length}`;const w=$('cocoWrap');if(!n)return;if(pop){w.classList.remove('on');void w.offsetWidth;}w.classList.add('on');}
+updateCocoHUD(false);
 let msgTimer=0;
 function flash(t,s='',dur=1.6){const m=$('msg');$('msgT').textContent=t;$('msgS').textContent=s;m.classList.remove('pop','fade');void m.offsetWidth;m.classList.add('pop');msgTimer=dur;}
 let toastT=0;function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');toastT=1.8;}
@@ -1219,6 +1475,7 @@ function physics(dt){
   hitObstacles();
   const on=hitRamps(ox,oz);
   hitWorldEdge();
+  hitGeysers();
   settle(dt,on);
 }
 // (nx,nz) points away from what was hit. k=1 stops the motion into it, more than 1 bounces back
@@ -1379,7 +1636,7 @@ const _v=new THREE.Vector3();
 // the order is fixed: several of these draw from rng
 function updateWorld(dt){
   shared.uTime.value=T;
-  updateBackdrop();updateCourse();updateStars(dt);updateBoats();updateBalls(dt);updateDuck(dt);updateFireworks(dt);updateDolphins(dt);updateGulls();
+  updateBackdrop();updateCourse();updateStars(dt);updateBoats();updateBalls(dt);updateDuck(dt);updateFireworks(dt);updateDolphins(dt);updateGulls();updateRegions(dt);
   beamPivot.rotation.y=T*.8;
   updateParticles(dt,T);
 }
@@ -1454,6 +1711,54 @@ function updateGulls(){
     const f=Math.sin(T*7+g.ph)*.5*(Math.sin(T*.7+g.ph)>-.3?1:.1);g.L.rotation.z=f;g.R.rotation.z=-f;}
 }
 
+/* ---------- regions: landmarks, geysers, golden coconuts ---------- */
+let regionAt=null; // the titled region we're in, for the arrival banner
+function updateRegions(dt){
+  const near=(g,r)=>Math.hypot(camera.position.x-g.x,camera.position.z-g.z)<r;
+  // arrival banner, with a little slack so it doesn't repeat at the edge
+  if(state==='play'){const inG=REGIONS.find(g=>g.title&&regionK(g,P.x,P.z,80)>.5);
+    if(inG&&inG!==regionAt){regionAt=inG;if(msgTimer<=0)flash(inG.title,'',2.2);else toast('~ '+inG.title+' ~');}
+    else if(!inG&&regionAt&&regionK(regionAt,P.x,P.z,80)<=0)regionAt=null;}
+  // volcano smoke
+  for(const p of smoke){p.k=(p.k+dt/26)%1;const k=p.k,e=Math.sqrt(k);
+    p.m.position.set(p.x+k*70+Math.sin(p.s*9+k*5)*4,p.y+4+e*85,p.z-k*30+Math.cos(p.s*7+k*4)*4);p.m.scale.setScalar((5+k*26)*p.s);
+    p.m.material.opacity=smooth(0,.08,k)*(1-smooth(.55,1,k))*.75;p.m.rotation.y+=dt*.1;}
+  // geysers: eruptions are just particles; the ski gets launched in hitGeysers
+  const close=near(REG.mountain,400);
+  for(const v of geysers){v.t-=dt;v.cd-=dt;v.blow=Math.max(0,v.blow-dt);
+    if(v.t<=0){v.t=rand(6,11);v.blow=1.6;if(close&&AC&&Math.hypot(P.x-v.x,P.z-v.z)<120)sfx.geyser(.5);}
+    if(!close)continue;
+    if(rng()<.5)spawn(v.x+rand(-1.5,1.5)*v.s,0,v.z+rand(-1.5,1.5)*v.s,0,0,0,rand(.6,1),.3,.9,0xffffff,0,true,.6);
+    if(v.blow>0)for(let i=0;i<5;i++){const a=rand(0,TAU),r=rand(0,1)*v.s;spawn(v.x+Math.cos(a)*r,.3,v.z+Math.sin(a)*r,Math.cos(a)*rand(.5,2),rand(18,26)*v.s*(v.blow/1.6*.5+.5),Math.sin(a)*rand(.5,2),rand(.9,1.4),rand(.5,.8),1.4,i?0xffffff:0xd8fff4,14);}}
+  if(close&&rng()<.6){const a=rand(0,TAU),r=Math.sqrt(rng())*LAGOON.r;spawn(LAGOON.x+Math.cos(a)*r,.3,LAGOON.z+Math.sin(a)*r,rand(-.3,.3),rand(.8,1.6),rand(-.3,.3),rand(2.5,4),.8,3.2,0xffffff,-.2,false,.22);}
+  // kite: bobs and swoops on the breeze; the string sags a little
+  {const t=T*.35,kx=kite.x+26+Math.sin(t*1.3)*7,ky=74+Math.sin(t*1.7)*5,kz=kite.z-22+Math.cos(t)*6;
+    kite.g.position.set(kx,ky,kz);kite.g.rotation.set(-.35+Math.sin(t*2.1)*.1,Math.atan2(kite.x-kx,kite.z-kz),Math.sin(t*1.9)*.35);
+    const a=kite.line.geometry.attributes.position,n=a.count;for(let i=0;i<n;i++){const u=i/(n-1);a.setXYZ(i,lerp(kite.x,kx,u),lerp(18,ky-1,u)-Math.sin(u*Math.PI)*6,lerp(kite.z,kz,u));}a.needsUpdate=true;}
+  // crystal: turns and pulses
+  crystal.m.rotation.y=T*.6;crystal.m.position.y=crystal.y+Math.sin(T*1.2)*.4;crystal.halo.scale.setScalar(15+Math.sin(T*2)*2+cur.night*12);crystal.m.material.color.setRGB(.5+.15*Math.sin(T*2),.95,1);
+  // golden coconuts
+  for(const c of cocos){
+    if(c.got){if(c.anim>0){c.anim-=dt;const k=1-c.anim/.6;c.m.scale.setScalar(1+k*1.5);c.m.position.y+=dt*10;c.m.rotation.y+=dt*24;if(c.anim<=0)c.m.visible=false;}continue;}
+    c.m.position.y=c.y+Math.sin(T*1.8+c.ph)*.35;c.m.rotation.y=T*1.6+c.ph;
+    if(state==='play'){const dx=P.x-c.x,dz=P.z-c.z,dy=(P.y+1)-c.m.position.y;if(dx*dx+dz*dz+dy*dy<12)collectCoco(c);}
+  }
+}
+function collectCoco(c){
+  c.got=true;c.anim=.6;score+=1000;addBoost(.5);sfx.coco();
+  for(let k=0;k<40;k++)spawn(c.x,c.m.position.y,c.z,rand(-6,6),rand(2,10),rand(-6,6),rand(.6,1.2),.5,.1,pick([0xffe14a,0xffffff,0xffb020]),9);
+  const n=cocos.filter(c=>c.got).length;updateCocoHUD(true);
+  if(n===cocos.length){flash('TREASURE HUNTER!','Every golden coconut found! +1000',3.4);for(let k=0;k<6;k++)fireworks.push({t:.5+k*.45,x:c.x+rand(-20,20),y:c.y+rand(30,45),z:c.z+rand(-20,20)});}
+  else flash('GOLDEN COCONUT!',`The secret of ${c.title} · ${n}/${cocos.length} · +1000`,2.8);
+}
+// the geyser under the ski blows right away and throws it straight up (toward the vent's middle, so the coconut over it is in reach)
+function hitGeysers(){
+  if(P.air||P.onRamp)return;
+  for(const v of geysers){const dx=v.x-P.x,dz=v.z-P.z;if(v.cd>0||dx*dx+dz*dz>GEYSER_R*GEYSER_R*v.s*v.s)continue;v.cd=3.5;
+    P.air=true;P.airT=0;P.spin=0;P.vy=GEYSER_VY*(.75+.25*v.s);P.vx=P.vx*.15+dx*.9;P.vz=P.vz*.15+dz*.9;P.speed*=.3;
+    v.blow=1.6;v.t=rand(6,11);sfx.geyser(1);splash(P.x,P.z,30,1.2,T);shake=.3;return;}
+}
+
 /* ---------- beach-ball goals & the duck ---------- */
 const CONFETTI=[0xff3b3b,0xffd23a,0x2f7bff,0x3fdc7a,0xff7ab0,0xffffff];
 function burst(x,y,z,n=70){const c=pick(CONFETTI),c2=pick(CONFETTI);for(let k=0;k<n;k++){const a=rand(0,TAU),e=Math.acos(rand(-1,1)),s=rand(10,15);
@@ -1522,6 +1827,8 @@ function updateSki(dt){
 }
 
 /* ---------- camera ---------- */
+// the stilt deck right above (x,z) at height y, if any (m widens the decks a little)
+function deckOver(x,z,y,m=0){for(const d of decks){if(y>d.y-1)continue;const px=x-d.x,pz=z-d.z;if(Math.abs(px*d.dx+pz*d.dz)<d.hl+m&&Math.abs(px*d.dz-pz*d.dx)<d.hw+m)return d;}return null;}
 let camFoot=0; // eases 0 (riding) to 1 (on foot): lower, closer, and following the hills
 function updateCamera(dt){
   if(state!=='play'){
@@ -1534,8 +1841,10 @@ function updateCamera(dt){
   camFoot+=((P.foot?1:0)-camFoot)*(1-Math.exp(-3*dt));
   const ty=Math.max(0,P.y*lerp(.65,1,camFoot))+C.h*lerp(1,.8,camFoot),cd=C.d*lerp(1,.62,camFoot);
   _v.set(P.x-cx*cd,ty,P.z-cz*cd);
+  const under=deckOver(P.x,P.z,P.y);if(under&&deckOver(_v.x,_v.z,-9,2)===under)_v.y=Math.min(_v.y,under.y-.7);
   if(P.foot&&P.y<PIER.top-.8&&[P,_v].some(p=>{const {u,w}=pierUW(p.x,p.z);return Math.abs(w)<3&&u>PIER.u0&&u<PIER.end+1;}))_v.y=Math.min(_v.y,2.3); // stay under the deck with the walker
   camera.position.lerp(_v,1-Math.exp(-9*dt));
+  if(under&&deckOver(camera.position.x,camera.position.z,-9,2)===under)camera.position.y=Math.min(camera.position.y,under.y-.7);
   const wy=Math.max(waveH(camera.position.x,camera.position.z,T),terrainH(camera.position.x,camera.position.z)+.4)+1.2;if(camera.position.y<wy)camera.position.y=wy;
   if(shake>0){shake=Math.max(0,shake-dt*1.6);camera.position.x+=rand(-1,1)*shake;camera.position.y+=rand(-1,1)*shake;}
   const la=lerp(6,2,camFoot);camera.lookAt(P.x+cx*la,P.y*lerp(.8,1,camFoot)+C.look,P.z+cz*la);
@@ -1604,7 +1913,7 @@ async function boot(){
   requestAnimationFrame(t=>{last=t;frame(t);});
 }
 boot();
-window.__game={P,input,terrainH,obstacles,WORLD_R,ramps,race,gates,stars,balls,duck,get goals(){return goals;},get song(){return song;},get audioState(){return AC?AC.state:'none';},get songReq(){return songReq;},startGame,setTOD,get state(){return state;}};
+window.__game={P,input,terrainH,obstacles,WORLD_R,ramps,race,gates,stars,balls,duck,cocos,geysers,REGIONS,decks,camera,get goals(){return goals;},get song(){return song;},get audioState(){return AC?AC.state:'none';},get songReq(){return songReq;},startGame,setTOD,get state(){return state;}};
 </script>
 </body>
 </html>
